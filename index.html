@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NAJE OBRAS</title><link rel="icon" href="favicon.ico">
+<style>
+body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#22282E;background:#F4F5F7}
+header{background:#B01C2E;padding:18px 28px;display:flex;align-items:center;justify-content:space-between}
+header span{color:#fff;font-weight:700;font-size:20px;letter-spacing:.5px}
+main{max-width:560px;margin:48px auto;background:#fff;border:1px solid #D4D9DE;border-radius:8px;padding:28px}
+h1{margin:0 0 6px;font-size:22px} p{color:#54616E;line-height:1.5}
+input{width:100%;box-sizing:border-box;font-size:16px;padding:10px;border:1px solid #D4D9DE;border-radius:6px}
+button{margin-top:14px;background:#B01C2E;color:#fff;border:0;border-radius:6px;font-size:16px;padding:10px 18px;cursor:pointer}
+small{display:block;margin-top:18px;color:#54616E}
+</style></head><body>
+<header><svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" width="200" height="48" version="1.1" style="shape-rendering:geometricPrecision; text-rendering:geometricPrecision; image-rendering:optimizeQuality; fill-rule:evenodd; clip-rule:evenodd"
+viewBox="0 0 80000 19000"
+ xmlns:xlink="http://www.w3.org/1999/xlink">
+ <defs>
+  <style type="text/css">
+   <![CDATA[
+    .fil0 {fill:#FFFFFF;fill-rule:nonzero}
+    .fil1 {fill:#FFFFFF;fill-rule:nonzero}
+   ]]>
+  </style>
+ </defs>
+ <g id="Capa_x0020_1">
+  <metadata id="CorelCorpID_0Corel-Layer"/>
+  <g id="_2523634408336">
+   <path class="fil0" d="M32332 2773l-4124 0 0 13437 4218 0 -1 -6651 4629 6651 4124 0 0 -13437 -4218 0 0 4274 0 2395 -4628 -6669zm-16968 -2404l7747 0 0 2463 0 15811 -2663 0 0 0 -5037 0 -6 -2463 5037 0 -20 -13348 -5052 0 -6 -2463zm-6834 4187l6391 5070 0 4830 -6391 -5070 0 -4830z"/>
+   <path class="fil1" d="M47674 11302l1267 -4479 1320 4479 -2587 0zm-1439 4908l504 -1773 578 0 3808 0 522 1773 4386 0 -4406 -13437 -5296 0 -4407 13437 4311 0zm9945 -5841c-354,4031 1474,6196 5356,6196 3565,0 5244,-1997 5244,-5543l0 -8249 -4404 0 0 8865c0,1082 -448,1437 -1120,1437 -1157,0 -1157,-1306 -1157,-2706l-3919 0zm23236 5841l0 -3135 -6550 0 0 -2109 5542 0 0 -3135 -5542 0 0 -1922 6550 0 0 -3136 -10955 0 0 13437 10955 0zm-65916 -15841l-13084 0 0 2463 0 15811 2664 0 0 0 10374 0 6 -2463 -10375 0 20 -13348 10390 0 5 -2463z"/>
+  </g>
+ </g>
+</svg>
+<span>OBRAS</span></header>
+<main><h1>¿Quién está trabajando?</h1>
+<p>Tu nombre queda en el historial de cada cambio. Se pide una sola vez en esta computadora.</p>
+<form id="f"><input id="n" required placeholder="Ej.: MICA" autocomplete="off"><button>Entrar</button></form>
+<small>La primera vez, NAJE OBRAS te pide la carpeta de datos: elegí la del NAS (\\NAS-NAJE\Compartido\SEGUIMIENTO DE OBRAS\CLAUDE). Usá Chrome o Edge.</small></main>
+<script>
+const ir = n => location.replace('NajeObras/NAJE%20OBRAS.html?pc=' + encodeURIComponent(n));
+const g = localStorage.getItem('naje-pc'); if (g && !location.search.includes('cambiar')) ir(g);
+document.getElementById('f').onsubmit = e => { e.preventDefault(); const n = document.getElementById('n').value.trim().toUpperCase(); if (n) { localStorage.setItem('naje-pc', n); ir(n); } };
+</script></body></html>
