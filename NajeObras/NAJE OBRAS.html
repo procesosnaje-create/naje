@@ -899,6 +899,8 @@ fieldset.panelobra legend { padding: 0 6px; font-weight: 600; }
 #print .rem th { background: none; color: #8a8a8a; border: 0; border-bottom: 1px solid #b01c2e; font-size: 6.5px; letter-spacing: .16em; text-transform: uppercase; padding: 1.5mm 2mm; text-align: left; font-weight: 600; }
 #print .rem td { border: 0; border-bottom: 1px solid #ececec; padding: 1.8mm 2mm; font-size: 9.5px; color: #2f2f2f; background: none; }
 #print .rem .gris { color: #8a8a8a; }
+#print .rem.inf { height: auto; } #print .rem.inf .pie { margin-top: 6mm; }
+.inflista { margin: 4px 0 0; padding-left: 18px; display: grid; gap: 3px; }
 #print .rem .total { display: flex; justify-content: flex-end; align-items: baseline; gap: 2mm; padding: 2.5mm 2mm 0; font-size: 7px; letter-spacing: .14em; text-transform: uppercase; color: #8a8a8a; }
 #print .rem .total b { font-size: 10px; letter-spacing: 0; color: #2f2f2f; font-weight: 700; } #print .rem .total .sepr { margin: 0 2mm; color: #d0d0d0; }
 #print .rem .obs { padding: 3mm 2mm 0; margin-top: 3mm; font-size: 9.5px; display: grid; gap: 1.2mm; }
@@ -932,8 +934,8 @@ fieldset.panelobra legend { padding: 0 6px; font-weight: 600; }
 #print .zfab .paso .sub { padding-left: 6mm; font-size: 9px; color: #555; margin-top: .6mm; }
 #print .zfab .zcols td { padding: 2.4mm 2mm; }
 #print .rem.zfab .pie { margin-top: auto; padding-top: 0; }
-#print .zfab .obrem { margin-top: 2.2mm; font-size: 8.5px; letter-spacing: .06em; color: #fff; opacity: .9; }
-#print .zfab .obrem span { margin: 0 1.6mm; opacity: .5; }
+#print .zfab .obrem, #print .inf .obrem { margin-top: 2.2mm; font-size: 8.5px; letter-spacing: .06em; color: #fff; opacity: .9; }
+#print .zfab .obrem span, #print .inf .obrem span { margin: 0 1.6mm; opacity: .5; }
 #print .zfab .banda { padding: 6mm 8mm; }
 #print .zfab .zcols { display: grid; grid-template-columns: 1fr 1.25fr; gap: 5mm; align-items: start; margin-top: 3mm; }
 #print .zfab td { font-size: 10.5px; }
@@ -1595,6 +1597,7 @@ async function render() {
     if (!p.length) return await vistaObras();
     if (p[0] === "envios") return await vistaEnvios(p);
     if (p[0] === 'kpi') return await vistaKpi();
+    if (p[0] === 'informes') return await vistaInformes();
     if (p[0] === 'obra' && p[1]) {
       if (S.obraId !== p[1] || !S.obra?.datos) { S.obraId = p[1]; S.obra = new Doc(['obras', p[1]], 'obra'); S.hist = S.archivos = S.archMeta = S.zin = S.corte = S.taller = S.err = S.subProd = S.ifcGeo = S.ing = S.ingGeo = null; await S.obra.cargar(); }
       if (!S.obra.datos) { app.innerHTML = '<div class="empty">No existe esa obra. <a href="#/">Volver</a></div>'; return; }
@@ -2353,6 +2356,147 @@ async function vistaKpi() {
 }
 app.addEventListener('change', e => { if (e.target.id === 'kpiPer' || e.target.id === 'kpiObra') { S[e.target.id] = e.target.value; vistaKpi(); } });
 app.addEventListener('click', e => { if (e.target.closest('[data-act="kpiAct"]')) { S.kpi = null; vistaKpi(); } });
+
+/* ================= informes semanales =================
+   Semana de lunes a domingo, de todas las obras o de una. Los números salen solos de lo que ya se registra con fecha
+   (control de producción, control de corte, remitos, etapas y errores); Novedades, Problemas y Plan se escriben a mano.
+   Se guardan en general/informes.json: cada vez que se guarda queda una versión nueva y las anteriores no se borran. */
+const diaF = n => new Date(n * 864e5).toISOString().slice(0, 10);
+const lunesDe = f => diaF(dia(f) - (dia(f) + 3) % 7);
+const semanaTxt = l => `${fFecha(l)} al ${fFecha(diaF(dia(l) + 6))}`;
+const CAMPOS_INF = [['nov', 'Novedades de la semana'], ['prob', 'Problemas / pendientes'], ['plan', 'Plan para la semana que viene']];
+const etInf = () => ORDEN_T.filter(i => i !== I_ENV).map(i => [i, i === I_COR ? 'Corte perfiles' : ETAPAS_T[i][1]]);
+// lo que pasó en la semana en cada obra
+function datosSemana(K, lunes, fo) {
+  const desde = lunes, hasta = diaF(dia(lunes) + 6), en = f => !!f && f.slice(0, 10) >= desde && f.slice(0, 10) <= hasta;
+  const rows = K.obras.filter(x => !fo || x.o.id === fo).map(x => {
+    const kg = Object.fromEntries([...(x.taller?.piezas || []), ...(x.taller?.tareas || []).map(t => ({ k: t.k, kg: +t.kg || 0 }))].map(p => [p.k, +p.kg || 0]));
+    const et = Object.fromEntries(etInf().map(([i]) => [i, { kg: 0, n: 0 }]));
+    for (const mv of x.taller?.movs || []) if (et[mv.i] && en(mv.d)) { et[mv.i].kg += mv.n * (kg[mv.k] || 0); et[mv.i].n += mv.n; }
+    const ords = x.corte.filter(r => r.activo !== false).flatMap(r => (r.ordenes || []).filter(od => od.estado === 'cortada' && en(od.fechaCorte || r.fecha)));
+    const rem = K.rem.filter(e => e.obra === x.o.id && en(e.fecha)), ets = x.o.etapas || [];
+    const fin = diaF(Math.min(dia(hasta), dia(hoy())));
+    return { o: x.o, et, plasma: { ...totC(ords), ordenes: ords.length }, rem, env: rem.reduce((s, e) => s + totEnv(e).kg, 0),
+      empezadas: ets.filter(e => en(e.inicioReal)), terminadas: ets.filter(e => en(e.finReal)),
+      // atrasadas al cierre de la semana (o a hoy si la semana no terminó)
+      atrasadas: x.o.estado === 'terminada' ? [] : ets.filter(e => e.finPlan && e.finPlan < fin && !(e.finReal && e.finReal <= fin)).map(e => ({ e, d: dia(fin) - dia(e.finPlan) })),
+      errores: x.err.filter(e => !e.anulado && en(e.fecha)),
+      proximas: x.o.estado === 'terminada' ? [] : ets.filter(e => e.estado !== 'terminada' && e.finPlan > hasta && e.finPlan <= diaF(dia(hasta) + 7)),
+      entrega: x.o.estado !== 'terminada' && x.o.entrega > hasta && x.o.entrega <= diaF(dia(hasta) + 14) ? x.o.entrega : '' };
+  });
+  const activas = rows.filter(r => fo || r.o.estado !== 'terminada' || Object.values(r.et).some(v => v.n) || r.plasma.ordenes || r.rem.length);
+  const tot = { et: Object.fromEntries(etInf().map(([i]) => [i, activas.reduce((s, r) => s + r.et[i].kg, 0)])), plasma: activas.reduce((s, r) => s + (r.plasma.kgPiezas || 0), 0),
+    chapas: activas.reduce((s, r) => s + (r.plasma.chapas || 0), 0), env: activas.reduce((s, r) => s + r.env, 0), remitos: activas.reduce((s, r) => s + r.rem.length, 0) };
+  return { desde, hasta, rows: activas, tot };
+}
+const claveInf = (l, fo) => l + '|' + fo;
+const infGuardado = (l, fo) => (S.infDoc?.datos?.lista || []).find(x => x.lunes === l && x.obra === fo);
+const notasInf = (l, fo) => S.infBorr?.[claveInf(l, fo)] || infGuardado(l, fo)?.versiones.at(-1)?.notas || {};
+async function vistaInformes() {
+  crumbs([['Obras', '#/'], ['Informes']]);
+  if (!S.infDoc) S.infDoc = await new Doc(['general'], 'informes').cargar(); else await S.infDoc.refrescar();
+  if (!S.infDoc.datos) S.infDoc.datos = { lista: [] };
+  if (!S.kpi || Date.now() - S.kpi.t > 60000) { app.innerHTML = navInicio('informes') + '<div class="empty">Juntando los datos de todas las obras…</div>'; S.kpi = { t: Date.now(), ...(await datosKpi()) }; }
+  const K = S.kpi, lunes = S.infLunes || lunesDe(hoy()), fo = S.infObra || '';
+  const W = datosSemana(K, lunes, fo), A = datosSemana(K, diaF(dia(lunes) - 7), fo), ets = etInf();
+  const nomO = o => `${o.codigo || o.id} · ${o.nombre || ''}`, nota = notasInf(lunes, fo), g = infGuardado(lunes, fo);
+  const kgC = v => v ? nf(v) : '<span class="muted">—</span>';
+  const comp = (a, b) => { if (!a && !b) return ''; const d = a - b; return `<div class="small ${d < 0 ? '' : 'muted'}" style="${d < 0 ? 'color:var(--bad)' : ''}">${d === 0 ? 'igual' : (d > 0 ? '+' : '−') + nf(Math.abs(d))} vs. anterior</div>`; };
+  const lista = (l, f) => l.length ? `<ul class="inflista">${l.map(f).join('')}</ul>` : '<div class="small muted">Nada.</div>';
+  const todas = (k) => W.rows.flatMap(r => r[k].map(x => ({ r, x })));
+  const hProd = `<div class="panel tablewrap kpisec"><h2>Producción de la semana (kg)</h2>
+    <div class="kpis" style="margin:6px 0 12px">${ets.map(([i, n]) => `<div class="kpi"><b>${nf(W.tot.et[i])}</b><span>kg ${n.toLowerCase()}</span>${comp(W.tot.et[i], A.tot.et[i])}</div>`).join('')}
+      <div class="kpi"><b>${nf(W.tot.plasma)}</b><span>kg cortados en plasma (${nf(W.tot.chapas)} chapas)</span>${comp(W.tot.plasma, A.tot.plasma)}</div><div class="kpi"><b>${nf(W.tot.env)}</b><span>kg enviados (${W.tot.remitos} remito${W.tot.remitos === 1 ? '' : 's'})</span>${comp(W.tot.env, A.tot.env)}</div></div>
+    ${fo ? '' : `<table><thead><tr><th>Obra</th>${ets.map(([, n]) => `<th style="text-align:right">${n}</th>`).join('')}<th style="text-align:right">Plasma</th><th style="text-align:right">Enviado</th></tr></thead><tbody>
+      ${W.rows.map(r => `<tr data-ir="${hrefObra(r.o.id)}" style="cursor:pointer"><td><b class="small">${esc(nomO(r.o))}</b></td>${ets.map(([i]) => `<td class="num">${kgC(r.et[i].kg)}</td>`).join('')}<td class="num">${kgC(r.plasma.kgPiezas)}</td><td class="num">${kgC(r.env)}</td></tr>`).join('')}
+      <tr><td><b>Total</b></td>${ets.map(([i]) => `<td class="num"><b>${kgC(W.tot.et[i])}</b></td>`).join('')}<td class="num"><b>${kgC(W.tot.plasma)}</b></td><td class="num"><b>${kgC(W.tot.env)}</b></td></tr></tbody></table>`}
+    <p class="small muted" style="margin:8px 0 0">Kg de piezas marcadas en el control de Producción esta semana, de las órdenes de plasma marcadas cortadas y de los remitos. La comparación es con la semana del ${semanaTxt(A.desde)}.</p></div>`;
+  const conObra = (r, t) => `${fo ? '' : `<b>${esc(r.o.codigo || r.o.id)}</b> · `}${t}`;
+  const hEtapas = `<div class="panel kpisec"><h2>Etapas</h2><div class="kgrid">
+    <div><h3>Empezaron</h3>${lista(todas('empezadas'), ({ r, x }) => `<li>${conObra(r, esc(x.nombre))} <span class="small muted">${fFecha(x.inicioReal)}</span></li>`)}
+      <h3 style="margin-top:12px">Terminaron</h3>${lista(todas('terminadas'), ({ r, x }) => `<li>${conObra(r, esc(x.nombre))} <span class="small muted">${fFecha(x.finReal)}${x.finPlan && x.finReal > x.finPlan ? ` · ${dTxt(dia(x.finReal) - dia(x.finPlan))} tarde` : ''}</span></li>`)}</div>
+    <div><h3>Atrasadas</h3>${lista(todas('atrasadas'), ({ r, x }) => `<li>${conObra(r, esc(x.e.nombre))} <span class="small" style="color:var(--bad)">${dTxt(x.d)} (fin previsto ${fFecha(x.e.finPlan)})</span></li>`)}
+      <h3 style="margin-top:12px">Vencen la semana que viene</h3>${lista([...todas('proximas'), ...W.rows.filter(r => r.entrega).map(r => ({ r, x: { nombre: 'Entrega de la obra', finPlan: r.entrega } }))], ({ r, x }) => `<li>${conObra(r, esc(x.nombre))} <span class="small muted">${fFecha(x.finPlan)}</span></li>`)}</div></div></div>`;
+  const rems = W.rows.flatMap(r => r.rem.map(e => ({ r, e }))).sort((a, b) => a.e.num - b.e.num), errs = todas('errores');
+  const hEnv = `<div class="panel tablewrap kpisec"><h2>Envíos</h2>${rems.length ? `<table><thead><tr><th>Remito</th><th>Fecha</th>${fo ? '' : '<th>Obra</th>'}<th>Qué</th><th style="text-align:right">kg</th></tr></thead><tbody>
+    ${rems.map(({ r, e }) => `<tr><td class="mono">${fmtRem(e.num)}</td><td class="mono small">${fFecha(e.fecha)}</td>${fo ? '' : `<td class="small"><b>${esc(r.o.codigo || r.o.id)}</b></td>`}<td class="small">${esc(e.tipo === 'viaje' ? 'Viaje N° ' + e.viajeN + ' del camión' : resumenItems(e))}</td><td class="num">${nf(totEnv(e).kg)}</td></tr>`).join('')}</tbody></table>` : '<div class="small muted">No hubo remitos esta semana.</div>'}</div>
+    <div class="panel kpisec"><h2>Errores registrados</h2>${lista(errs, ({ r, x }) => `<li>${conObra(r, `N° ${x.n} · ${esc(x.area || '')} · ${esc(x.titulo || x.descripcion || x.desc || '')}`)} <span class="small muted">${esc(x.gravedad || '')}${x.estado === 'resuelto' ? ' · resuelto' : ''}</span></li>`)}</div>`;
+  const hNotas = `<div class="panel kpisec"><h2>Lo que se escribe a mano</h2><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">
+    ${CAMPOS_INF.map(([k, t]) => `<label class="field"><span>${t}</span><textarea rows="6" data-infn="${k}">${esc(nota[k] || '')}</textarea></label>`).join('')}</div>
+    <div class="bar" style="margin:10px 0 0"><span class="grow small muted">${g ? `Guardado: versión ${g.versiones.length}, ${fHora(g.versiones.at(-1).fecha)} por ${esc(g.versiones.at(-1).por)}.` : 'Todavía no se guardó el informe de esta semana.'}${S.infBorr?.[claveInf(lunes, fo)] ? ' <b style="color:var(--bad)">Hay cambios sin guardar.</b>' : ''}</span>
+      <button class="btn primary" data-act="infGuardar">Guardar informe</button>${btnSalida('infImprimir', 'Imprimir')}</div></div>`;
+  const hist = (S.infDoc.datos.lista || []).slice().sort((a, b) => b.lunes.localeCompare(a.lunes) || a.obra.localeCompare(b.obra));
+  const nomObra = id => { const x = K.obras.find(y => y.o.id === id); return id ? (x ? nomO(x.o) : id) : 'Todas las obras'; };
+  const hHist = `<div class="panel tablewrap kpisec"><h2>Informes guardados</h2>${hist.length ? `<table><thead><tr><th>Semana</th><th>Obra</th><th style="text-align:right">Versiones</th><th>Último guardado</th></tr></thead><tbody>
+    ${hist.map(x => `<tr data-act="infAbrir" data-l="${x.lunes}" data-o="${esc(x.obra)}" style="cursor:pointer${x.lunes === lunes && x.obra === fo ? ';background:var(--accent-soft)' : ''}"><td class="mono">${semanaTxt(x.lunes)}</td><td class="small">${esc(nomObra(x.obra))}</td><td class="num">${x.versiones.length}</td><td class="small">${fHora(x.versiones.at(-1).fecha)} · ${esc(x.versiones.at(-1).por)}</td></tr>`).join('')}</tbody></table>
+    <p class="small muted" style="margin:8px 0 0">Cada vez que se guarda queda una versión nueva; las anteriores no se borran.</p>` : '<div class="small muted">Todavía no hay informes guardados.</div>'}</div>`;
+  app.innerHTML = navInicio('informes') + `<div class="bar" style="align-items:end"><h1 class="grow">Informe semanal</h1>
+      <button class="btn" data-act="infSem" data-d="-7" title="Semana anterior">◀</button>
+      <label class="field" style="width:170px"><span>Semana del lunes</span><input type="date" id="infFecha" value="${lunes}"></label>
+      <button class="btn" data-act="infSem" data-d="7" title="Semana siguiente">▶</button>
+      <label class="field" style="width:280px"><span>Obra</span><select id="infObra">${opts([['', 'Todas las obras'], ...K.obras.map(x => [x.o.id, nomO(x.o)])], fo)}</select></label>
+      <button class="btn" data-act="infAct" title="Volver a leer los datos de todas las obras">↻ Actualizar</button></div>
+    <p class="small muted" style="margin:-4px 0 12px">Semana del ${semanaTxt(lunes)}${lunes === lunesDe(hoy()) ? ' (esta semana, todavía en curso)' : ''} · datos leídos ${fHora(fechaLocal(K.t))}.</p>
+    ${hProd}${hEtapas}${hEnv}${hNotas}${hHist}`;
+}
+function guardarBorradorInf() {
+  const k = claveInf(S.infLunes || lunesDe(hoy()), S.infObra || ''), n = Object.fromEntries($$('[data-infn]').map(t => [t.dataset.infn, t.value]));
+  (S.infBorr = S.infBorr || {})[k] = n;
+}
+async function guardarInforme() {
+  const lunes = S.infLunes || lunesDe(hoy()), fo = S.infObra || '', k = claveInf(lunes, fo);
+  if ($('[data-infn]')) guardarBorradorInf();
+  const notas = S.infBorr?.[k] || notasInf(lunes, fo), W = datosSemana(S.kpi, lunes, fo);
+  await S.infDoc.refrescar(); if (!S.infDoc.datos) S.infDoc.datos = { lista: [] };
+  let g = infGuardado(lunes, fo);
+  if (g && JSON.stringify(g.versiones.at(-1).notas) === JSON.stringify(notas)) { delete S.infBorr[k]; return g; } // sin cambios: no hace falta otra versión
+  if (!g) S.infDoc.datos.lista.push(g = { lunes, obra: fo, versiones: [] });
+  g.versiones.push({ fecha: ahora(), por: usuario(), notas, resumen: W.tot });
+  await S.infDoc.guardar(); delete S.infBorr[k];
+  if (fo) D.anotar(fo, '', `Informe semanal del ${semanaTxt(lunes)} guardado (versión ${g.versiones.length})`, 'informe').catch(() => {});
+  toast(`Informe guardado (versión ${g.versiones.length}).`); return g;
+}
+// PDF / impresión con la estética del remito: franja roja con el logo blanco
+async function imprimirInforme() {
+  const lunes = S.infLunes || lunesDe(hoy()), fo = S.infObra || '', K = S.kpi;
+  const g = await guardarInforme(), W = datosSemana(K, lunes, fo), ets = etInf(), nota = g.versiones.at(-1).notas || {};
+  const o = fo ? K.obras.find(x => x.o.id === fo)?.o : null, obraTxt = o ? `${o.codigo} · ${o.nombre}${o.alias ? ' «' + o.alias + '»' : ''}` : 'Todas las obras';
+  const cO = r => fo ? '' : `<b>${esc(r.o.codigo || r.o.id)}</b> · `, li = (l, f) => l.length ? l.map(f).join('') : '<div class="gris">Nada.</div>';
+  const todas = k => W.rows.flatMap(r => r[k].map(x => ({ r, x })));
+  const rems = W.rows.flatMap(r => r.rem.map(e => ({ r, e }))).sort((a, b) => a.e.num - b.e.num);
+  const sec = t => `<div class="bt" style="margin:5mm 0 1.5mm">${t}</div>`;
+  $('#print').innerHTML = `<div class="hoja rem inf">
+    <div class="banda"><div style="width:58mm">${logoSVG('#ffffff', '#ffffff', '58mm')}</div>
+      <div style="text-align:right"><div class="titrem" style="font-size:24px">INFORME SEMANAL</div><div class="numrem">SEMANA DEL ${semanaTxt(lunes)}</div>
+        <div class="obrem">${esc(obraTxt)}<span>|</span>Versión ${g.versiones.length} · ${esc(g.versiones.at(-1).por)}<span>|</span>Impresión ${fFecha(hoy())}</div></div></div>
+    ${sec('Producción de la semana (kg)')}
+    <table><thead><tr>${fo ? '' : '<th>Obra</th>'}${ets.map(([, n]) => `<th style="text-align:right">${n}</th>`).join('')}<th style="text-align:right">Plasma</th><th style="text-align:right">Enviado</th></tr></thead><tbody>
+      ${fo ? '' : W.rows.map(r => `<tr><td>${esc(r.o.codigo || r.o.id)} · ${esc(r.o.nombre || '')}</td>${ets.map(([i]) => `<td style="text-align:right">${r.et[i].kg ? nf(r.et[i].kg) : '—'}</td>`).join('')}<td style="text-align:right">${r.plasma.kgPiezas ? nf(r.plasma.kgPiezas) : '—'}</td><td style="text-align:right">${r.env ? nf(r.env) : '—'}</td></tr>`).join('')}
+      <tr>${fo ? '' : '<td><b>TOTAL</b></td>'}${ets.map(([i]) => `<td style="text-align:right"><b>${nf(W.tot.et[i])}</b></td>`).join('')}<td style="text-align:right"><b>${nf(W.tot.plasma)}</b></td><td style="text-align:right"><b>${nf(W.tot.env)}</b></td></tr></tbody></table>
+    <div class="bloques" style="grid-template-columns:1fr 1fr">
+      <div class="bloque"><div class="bt">Etapas</div><div class="et">Empezaron</div><div class="v">${li(todas('empezadas'), ({ r, x }) => `<div>${cO(r)}${esc(x.nombre)} <span class="gris">${fFecha(x.inicioReal)}</span></div>`)}</div>
+        <div class="et">Terminaron</div><div class="v">${li(todas('terminadas'), ({ r, x }) => `<div>${cO(r)}${esc(x.nombre)} <span class="gris">${fFecha(x.finReal)}</span></div>`)}</div></div>
+      <div class="bloque"><div class="bt">Plazos</div><div class="et">Atrasadas</div><div class="v">${li(todas('atrasadas'), ({ r, x }) => `<div>${cO(r)}${esc(x.e.nombre)} <span style="color:#b01c2e">${dTxt(x.d)}</span></div>`)}</div>
+        <div class="et">Vencen la semana que viene</div><div class="v">${li([...todas('proximas'), ...W.rows.filter(r => r.entrega).map(r => ({ r, x: { nombre: 'Entrega de la obra', finPlan: r.entrega } }))], ({ r, x }) => `<div>${cO(r)}${esc(x.nombre)} <span class="gris">${fFecha(x.finPlan)}</span></div>`)}</div></div></div>
+    ${rems.length ? `${sec('Envíos')}<table><thead><tr><th>Remito</th><th>Fecha</th>${fo ? '' : '<th>Obra</th>'}<th>Qué</th><th style="text-align:right">kg</th></tr></thead><tbody>${rems.map(({ r, e }) => `<tr><td>${fmtRem(e.num)}</td><td>${fFecha(e.fecha)}</td>${fo ? '' : `<td>${esc(r.o.codigo || r.o.id)}</td>`}<td>${esc(e.tipo === 'viaje' ? 'Viaje N° ' + e.viajeN + ' del camión' : resumenItems(e))}</td><td style="text-align:right">${nf(totEnv(e).kg)}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${todas('errores').length ? `${sec('Errores registrados')}<table><tbody>${todas('errores').map(({ r, x }) => `<tr><td>${cO(r)}N° ${x.n} · ${esc(x.area || '')} · ${esc(x.titulo || x.descripcion || x.desc || '')}</td><td class="gris">${esc(x.gravedad || '')}${x.estado === 'resuelto' ? ' · resuelto' : ''}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${CAMPOS_INF.map(([k, t]) => `<div class="bloque" style="margin-top:4mm"><div class="bt">${t}</div><div class="v" style="white-space:pre-wrap;font-weight:500">${esc(nota[k] || '') || '<span class="gris">—</span>'}</div></div>`).join('')}
+    <div class="pie"><span>NAJE · Informe semanal · ${esc(obraTxt)}</span><span>Semana del ${semanaTxt(lunes)}</span></div></div>`;
+  let destino = null; try { destino = await dir(['general', 'informes']); } catch (e) {}
+  return salida('portrait', `INFORME SEMANAL ${lunes} ${o ? o.codigo : 'TODAS'}`, 'informes', fo, destino);
+}
+queueMicrotask(() => Object.assign(zinAcciones, { // zinAcciones se declara más abajo
+  infSem(b) { guardarBorradorInf(); S.infLunes = diaF(dia(S.infLunes || lunesDe(hoy())) + +b.dataset.d); vistaInformes(); },
+  infAct() { guardarBorradorInf(); S.kpi = null; vistaInformes(); },
+  infAbrir(b) { guardarBorradorInf(); S.infLunes = b.dataset.l; S.infObra = b.dataset.o; vistaInformes(); window.scrollTo(0, 0); },
+  async infGuardar() { await guardarInforme(); vistaInformes(); },
+  async infImprimir() { await imprimirInforme(); vistaInformes(); },
+}));
+app.addEventListener('change', e => {
+  if (e.target.id === 'infFecha' && e.target.value) { guardarBorradorInf(); S.infLunes = lunesDe(e.target.value); vistaInformes(); }
+  if (e.target.id === 'infObra') { guardarBorradorInf(); S.infObra = e.target.value; vistaInformes(); }
+});
+app.addEventListener('input', e => { if (e.target.dataset?.infn !== undefined) guardarBorradorInf(); });
 
 /* ================= herramienta: NAJE PLASMA ================= */
 // Corte plasma tiene dos pestañas, como Zinguerías: Nesting (NAJE PLASMA) y Control de producción.
@@ -5837,7 +5981,7 @@ const camposRemito = (e, pdf) => `${camposTransporte(e)}
   <label class="field"><span>Recibe (nombre)</span><input name="recibe" value="${esc(e.recibe || '')}"></label></div>
   <label class="field"><span>Observaciones</span><textarea name="obs" rows="2">${esc(e.obs || '')}</textarea></label>${selCopias(pdf)}`;
 
-const navInicio = tab => `<nav class="tabs" style="margin-top:0">${[['#/', 'Obras', 'obras'], ['#/envios', 'Envíos (todos los remitos)', 'envios'], ['#/kpi', 'Indicadores', 'kpi']].map(([h, t, v]) => `<a href="${h}" class="${tab === v ? 'on' : ''}">${t}</a>`).join('')}</nav>`;
+const navInicio = tab => `<nav class="tabs" style="margin-top:0">${[['#/', 'Obras', 'obras'], ['#/envios', 'Envíos (todos los remitos)', 'envios'], ['#/kpi', 'Indicadores', 'kpi'], ['#/informes', 'Informes semanales', 'informes']].map(([h, t, v]) => `<a href="${h}" class="${tab === v ? 'on' : ''}">${t}</a>`).join('')}</nav>`;
 function htmlTablaEnvios(l, conObra = true) {
   if (!l.length) return '<div class="panel empty">No hay envíos con ese filtro.</div>';
   return `<div class="panel tablewrap"><table><thead><tr><th>Remito</th><th>Fecha</th>${conObra ? '<th>Obra</th>' : ''}<th>Destinatario</th><th>Qué se envió</th><th>Transporte</th><th style="text-align:right">kg</th><th></th></tr></thead><tbody>
@@ -6343,7 +6487,7 @@ setInterval(async () => {
   const p = partes();
   try {
     if (!RAIZ) return;
-    if (p[0] === "envios") return; // el remito que se está escribiendo no se recarga
+    if (p[0] === "envios" || p[0] === 'informes' || p[0] === 'kpi') return; // el remito o el informe que se está escribiendo no se recargan
     if (!p.length) { const l = await D.listarObras(); if (JSON.stringify(l.map(x => x.version + x.id)) !== JSON.stringify(S.obras.map(x => x.version + x.id))) { S.obras = l; pintarObras(); } return; }
     if (!S.obra || (p[2] === 'plasma' && p[3] !== 'control')) return; // en Nesting no se recarga (borraría el cálculo)
     const a = await S.obra.refrescar(), b = S.zin && p[2] === 'zingueria' ? await S.zin.refrescar() : false, c = S.corte && p[3] === 'control' ? await S.corte.refrescar() : false, d = S.taller && (p[2] === 'taller' || p[2] === 'tecnica') && p[3] !== 'camion' ? await S.taller.refrescar() : false;
