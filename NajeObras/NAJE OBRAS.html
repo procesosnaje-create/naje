@@ -2395,7 +2395,7 @@ function datosSemana(K, lunes, fo) {
     chapas: activas.reduce((s, r) => s + (r.plasma.chapas || 0), 0), env: activas.reduce((s, r) => s + r.env, 0), remitos: activas.reduce((s, r) => s + r.rem.length, 0) };
   return { desde, hasta, rows: activas, tot };
 }
-// avance de cada obra al cierre de la semana: la torta y, si tiene IFC, el modelo pintado (Control de producción → Avance pintado)
+// avance de cada obra al cierre de la semana: la torta y, si tiene IFC, el modelo 3D con el avance (Control de producción → Avance)
 async function avanceInf(K, W) {
   const out = [], c = (S.geoInf = S.geoInf || {});
   for (const r of W.rows) {
@@ -2434,7 +2434,7 @@ async function vistaInformes() {
     <p class="small muted" style="margin:8px 0 0">Kg de piezas marcadas en el control de Producción esta semana, de las órdenes de plasma marcadas cortadas y de los remitos. La comparación es con la semana del ${semanaTxt(A.desde)}.</p></div>`;
   const hAv = AV.length ? `<div class="panel kpisec"><h2>Avance de ${fo ? 'la obra' : 'las obras'} al ${fFecha(alDiaInf(W))}</h2>
     ${AV.map(a => `<div class="av3" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)"><div>${fo ? '' : `<h3 style="margin:0 0 6px">${esc(nomO(a.o))}</h3>`}
-      ${a.g ? svg3D(a.g, conjuntos3D(a.g, a.F), S.giro3d?.[a.o.id] || 0) : `<div class="small muted">${a.ifc ? 'El IFC de esta obra se leyó con una versión anterior: para el modelo pintado, volver a leerlo en Producción → Control de producción → Avance pintado.' : 'Sin IFC cargado: va solo la torta.'}</div>`}</div>
+      ${a.g ? svg3D(a.g, conjuntos3D(a.g, a.F), S.giro3d?.[a.o.id] || 0) : `<div class="small muted">${a.ifc ? 'El IFC de esta obra se leyó con una versión anterior: para el modelo 3D con el avance, volver a leerlo en Producción → Control de producción → Avance.' : 'Sin IFC cargado: va solo la torta.'}</div>`}</div>
       <div><div style="display:flex;justify-content:center;margin-bottom:8px">${svgTorta(a.L, 70)}</div>${leyendaAv(a.L)}</div></div>`).join('')}
     <p class="small muted" style="margin:10px 0 0">Cada pieza con el color de la última etapa a la que llegó, según el control de producción${W.hasta < hoy() ? ' al cierre de esa semana' : ''}.</p></div>` : '';
   const conObra = (r, t) => `${fo ? '' : `<b>${esc(r.o.codigo || r.o.id)}</b> · `}${t}`;
@@ -2499,7 +2499,7 @@ async function imprimirInforme() {
     <table><thead><tr>${fo ? '' : '<th>Obra</th>'}${ets.map(([, n]) => `<th style="text-align:right">${n}</th>`).join('')}<th style="text-align:right">Plasma</th><th style="text-align:right">Enviado</th></tr></thead><tbody>
       ${fo ? '' : W.rows.map(r => `<tr><td>${esc(r.o.codigo || r.o.id)} · ${esc(r.o.nombre || '')}</td>${ets.map(([i]) => `<td style="text-align:right">${r.et[i].kg ? nf(r.et[i].kg) : '—'}</td>`).join('')}<td style="text-align:right">${r.plasma.kgPiezas ? nf(r.plasma.kgPiezas) : '—'}</td><td style="text-align:right">${r.env ? nf(r.env) : '—'}</td></tr>`).join('')}
       <tr>${fo ? '' : '<td><b>TOTAL</b></td>'}${ets.map(([i]) => `<td style="text-align:right"><b>${nf(W.tot.et[i])}</b></td>`).join('')}<td style="text-align:right"><b>${nf(W.tot.plasma)}</b></td><td style="text-align:right"><b>${nf(W.tot.env)}</b></td></tr></tbody></table>
-    ${AV.length ? `${sec(`Avance de ${fo ? 'la obra' : 'las obras'} al ${fFecha(alDiaInf(W))}`)}<table><tbody>${AV.map(a => `<tr>${fo ? '' : `<td style="width:30%;vertical-align:middle"><b>${esc(a.o.codigo || a.o.id)}</b> · ${esc(a.o.nombre || '')}${a.g ? '<div class="gris">modelo pintado en la hoja siguiente</div>' : ''}</td>`}<td style="width:104px;vertical-align:middle">${svgTorta(a.L, 46)}</td><td style="vertical-align:middle">${leyendaAv(a.L)}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${AV.length ? `${sec(`Avance de ${fo ? 'la obra' : 'las obras'} al ${fFecha(alDiaInf(W))}`)}<table><tbody>${AV.map(a => `<tr>${fo ? '' : `<td style="width:30%;vertical-align:middle"><b>${esc(a.o.codigo || a.o.id)}</b> · ${esc(a.o.nombre || '')}${a.g ? '<div class="gris">modelo 3D con el avance en la hoja siguiente</div>' : ''}</td>`}<td style="width:104px;vertical-align:middle">${svgTorta(a.L, 46)}</td><td style="vertical-align:middle">${leyendaAv(a.L)}</td></tr>`).join('')}</tbody></table>` : ''}
     <div class="bloques" style="grid-template-columns:1fr 1fr">
       <div class="bloque"><div class="bt">Etapas</div><div class="et">Empezaron</div><div class="v">${li(todas('empezadas'), ({ r, x }) => `<div>${cO(r)}${esc(x.nombre)} <span class="gris">${fFecha(x.inicioReal)}</span></div>`)}</div>
         <div class="et">Terminaron</div><div class="v">${li(todas('terminadas'), ({ r, x }) => `<div>${cO(r)}${esc(x.nombre)} <span class="gris">${fFecha(x.finReal)}</span></div>`)}</div></div>
@@ -2511,11 +2511,11 @@ async function imprimirInforme() {
     <div class="pie"><span>NAJE · Informe semanal · ${esc(obraTxt)}</span><span>Semana del ${semanaTxt(lunes)}</span></div></div>
     ${AV.filter(a => a.g).map(a => `<div class="hoja rem inf">
       <div class="banda"><div style="width:58mm">${logoSVG('#ffffff', '#ffffff', '58mm')}</div>
-        <div style="text-align:right"><div class="titrem" style="font-size:22px">AVANCE PINTADO</div><div class="numrem">AL ${fFecha(alDiaInf(W))}</div>
+        <div style="text-align:right"><div class="titrem" style="font-size:22px">AVANCE</div><div class="numrem">AL ${fFecha(alDiaInf(W))}</div>
           <div class="obrem">${esc(`${a.o.codigo} · ${a.o.nombre}`)}<span>|</span>Semana del ${semanaTxt(lunes)}</div></div></div>
       <div style="margin-top:5mm">${svg3D(a.g, conjuntos3D(a.g, a.F), S.giro3d?.[a.o.id] || 0)}</div>
       <div style="display:flex;gap:10mm;align-items:center;margin-top:5mm">${svgTorta(a.L, 62)}<div style="flex:1">${leyendaAv(a.L)}</div></div>
-      <div class="pie"><span>NAJE · Avance pintado · ${esc(a.o.codigo || a.o.id)}</span><span>Cada pieza con el color de la última etapa a la que llegó</span></div></div>`).join('')}`;
+      <div class="pie"><span>NAJE · Avance · ${esc(a.o.codigo || a.o.id)}</span><span>Cada pieza con el color de la última etapa a la que llegó</span></div></div>`).join('')}`;
   let destino = null; try { destino = await dir(['general', 'informes']); } catch (e) {}
   return salida('portrait', `INFORME SEMANAL ${lunes} ${o ? o.codigo : 'TODAS'}`, 'informes', fo, destino);
 }
@@ -5181,7 +5181,7 @@ function htmlControlT() {
       <button class="btn" data-act="tPdfControl" title="PDF con el diseño del control (tablas por eje)">Exportar PDF</button>${btnSalida("tImprimirControl", "Imprimir")}</div>`;
   const estados = `<div class="estcards">${ESTADOS_P.map(tarjetaEst).join('')}</div>
     ${S.tEst === 'lis' ? `<div class="bar" style="margin:-4px 0 12px"><span class="small muted grow">Pintadas (o terminadas, si ese tipo no se pinta) y todavía no enviadas.</span><a class="btn primary sm" href="${hrefObra(S.obraId, 'taller/camion')}">Armar la carga del camión →</a></div>` : ''}`;
-  const modos = `<div class="seg" style="margin-bottom:12px">${[['marcar', 'Marcar avance'], ['consultar', 'Consultar por eje'], ['vista3d', 'Avance pintado'], ['tipos', 'Etapas por tipo']].map(([v, t]) => `<button type="button" data-act="tModo" data-v="${v}" class="${modo === v ? 'on' : ''}">${t}</button>`).join('')}</div>`;
+  const modos = `<div class="seg" style="margin-bottom:12px">${[['marcar', 'Marcar avance'], ['consultar', 'Consultar por eje'], ['vista3d', 'Avance'], ['tipos', 'Etapas por tipo']].map(([v, t]) => `<button type="button" data-act="tModo" data-v="${v}" class="${modo === v ? 'on' : ''}">${t}</button>`).join('')}</div>`;
   let cuerpo = '';
   if (modo === 'marcar') {
     // con un eje elegido: por marca; sin eje: agrupadas por tipo (todas las columnas juntas, todas las vigas juntas…)
@@ -5221,7 +5221,7 @@ function htmlControlT() {
   }
   return filtros + estados + modos + cuerpo;
 }
-/* ---------- avance pintado: el modelo 3D y la torta ----------
+/* ---------- avance: el modelo 3D y la torta ----------
    Como el plano general pintado a mano: cada conjunto del IFC (IfcElementAssembly, "V/5") se pinta con la última etapa a la
    que llegó. El control dice cuántas de cada marca y eje van por etapa; adentro de un eje se toman en orden de posición.
    Las obras sin IFC solo llevan la torta. */
@@ -5316,7 +5316,7 @@ function html3D(F, base) {
   const g = S.ifcGeo, L = tortaAv(base), giro = S.giro3d?.[S.obraId] || 0, enBase = new Set(base);
   const torta = `<div><h3 style="margin:0 0 8px">Avance en kg${base.length < F.length ? ' (filtrado)' : ''}</h3><div style="display:flex;justify-content:center;margin-bottom:10px">${svgTorta(L, 90) || '<div class="small muted">Sin piezas.</div>'}</div>${leyendaAv(L)}</div>`;
   let modelo;
-  if (!T().ifc) modelo = `<div class="empty">Esta obra no tiene el IFC cargado: va solo la torta. Para ver el modelo pintado, subí el IFC en <a href="${hrefObra(S.obraId, 'archivos')}">Archivos de la obra</a>.</div>`;
+  if (!T().ifc) modelo = `<div class="empty">Esta obra no tiene el IFC cargado: va solo la torta. Para ver el modelo 3D con el avance, subí el IFC en <a href="${hrefObra(S.obraId, 'archivos')}">Archivos de la obra</a>.</div>`;
   else if (!g?.cj) modelo = `<div class="empty">El IFC se leyó con una versión anterior, que no guardaba los conjuntos. <button class="btn primary" data-act="t3dLeer">Volver a leer el IFC</button></div>`;
   else { const est = conjuntos3D(g, F), dib = new Set(g.pz.map(q => q[10])), falta = [...new Set(g.cj.filter((k, ix) => dib.has(ix) && !est.has(ix)))].sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
     modelo = `<div class="bar" style="margin:0 0 6px"><span class="grow small muted">Cada pieza con el color de la última etapa a la que llegó su conjunto. Pasá el mouse por una pieza para ver su marca.${base.length < F.length ? ' Las que no entran en el filtro quedan grises.' : ''}</span>
