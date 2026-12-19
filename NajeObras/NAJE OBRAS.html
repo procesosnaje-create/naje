@@ -744,6 +744,12 @@ tr.arch-off a { color: var(--muted); }
 .tprod td.hecho { background: var(--good-soft); }
 .tprod tr.sel td { background: var(--accent-soft); }
 .tprod tr.tgrupo td { text-align: left; background: #f3f4f6; border-left: 3px solid var(--accent); padding: 7px 10px; font-size: 14px; }
+.av3 { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 18px; align-items: start; }
+@media (max-width: 900px) { .av3 { grid-template-columns: 1fr; } }
+svg.m3d { width: 100%; height: auto; display: block; background: #fff; }
+.leyav { display: grid; grid-template-columns: 14px 1fr auto auto; gap: 5px 8px; font-size: 13px; align-items: center; }
+.leyav i { width: 14px; height: 14px; border-radius: 3px; display: block; }
+.leyav b { text-align: right; font-variant-numeric: tabular-nums; }
 .estcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; margin-bottom: 12px; }
 .estcard { position: relative; overflow: hidden; text-align: left; border: 1px solid var(--line); border-left: 4px solid var(--c); border-radius: var(--r); background: var(--panel); color: var(--ink); padding: 10px 12px; display: grid; gap: 2px; }
 .estcard span:first-child { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
@@ -2389,6 +2395,21 @@ function datosSemana(K, lunes, fo) {
     chapas: activas.reduce((s, r) => s + (r.plasma.chapas || 0), 0), env: activas.reduce((s, r) => s + r.env, 0), remitos: activas.reduce((s, r) => s + r.rem.length, 0) };
   return { desde, hasta, rows: activas, tot };
 }
+// avance de cada obra al cierre de la semana: la torta y, si tiene IFC, el modelo pintado (Control de producción → Avance pintado)
+async function avanceInf(K, W) {
+  const out = [], c = (S.geoInf = S.geoInf || {});
+  for (const r of W.rows) {
+    const tl = K.obras.find(y => y.o.id === r.o.id)?.taller; if (!tl) continue;
+    let F; try { F = filasAl(filasDeTaller(tl), tl.movs, W.hasta); } catch (e) { console.error(e); continue; }
+    if (!F.length) continue;
+    let g = null;
+    if (tl.ifc?.conGeo) { if (c[r.o.id] === undefined || (c[r.o.id] && c[r.o.id].archivo !== tl.ifc.archivo)) try { c[r.o.id] = (await D.leerDoc(['obras', r.o.id], 'ifcgeo')).datos || null; } catch (e) { c[r.o.id] = null; }
+      g = c[r.o.id]?.cj ? c[r.o.id] : null; }
+    out.push({ o: r.o, F, L: tortaAv(F), g, ifc: !!tl.ifc });
+  }
+  return out;
+}
+const alDiaInf = W => diaF(Math.min(dia(W.hasta), dia(hoy())));
 const claveInf = (l, fo) => l + '|' + fo;
 const infGuardado = (l, fo) => (S.infDoc?.datos?.lista || []).find(x => x.lunes === l && x.obra === fo);
 const notasInf = (l, fo) => S.infBorr?.[claveInf(l, fo)] || infGuardado(l, fo)?.versiones.at(-1)?.notas || {};
@@ -2398,7 +2419,7 @@ async function vistaInformes() {
   if (!S.infDoc.datos) S.infDoc.datos = { lista: [] };
   if (!S.kpi || Date.now() - S.kpi.t > 60000) { app.innerHTML = navInicio('informes') + '<div class="empty">Juntando los datos de todas las obras…</div>'; S.kpi = { t: Date.now(), ...(await datosKpi()) }; }
   const K = S.kpi, lunes = S.infLunes || lunesDe(hoy()), fo = S.infObra || '';
-  const W = datosSemana(K, lunes, fo), A = datosSemana(K, diaF(dia(lunes) - 7), fo), ets = etInf();
+  const W = datosSemana(K, lunes, fo), A = datosSemana(K, diaF(dia(lunes) - 7), fo), ets = etInf(), AV = await avanceInf(K, W);
   const nomO = o => `${o.codigo || o.id} · ${o.nombre || ''}`, nota = notasInf(lunes, fo), g = infGuardado(lunes, fo);
   const kgC = v => v ? nf(v) : '<span class="muted">—</span>';
   const comp = (a, b) => { if (!a && !b) return ''; const d = a - b; return `<div class="small ${d < 0 ? '' : 'muted'}" style="${d < 0 ? 'color:var(--bad)' : ''}">${d === 0 ? 'igual' : (d > 0 ? '+' : '−') + nf(Math.abs(d))} vs. anterior</div>`; };
@@ -2411,6 +2432,11 @@ async function vistaInformes() {
       ${W.rows.map(r => `<tr data-ir="${hrefObra(r.o.id)}" style="cursor:pointer"><td><b class="small">${esc(nomO(r.o))}</b></td>${ets.map(([i]) => `<td class="num">${kgC(r.et[i].kg)}</td>`).join('')}<td class="num">${kgC(r.plasma.kgPiezas)}</td><td class="num">${kgC(r.env)}</td></tr>`).join('')}
       <tr><td><b>Total</b></td>${ets.map(([i]) => `<td class="num"><b>${kgC(W.tot.et[i])}</b></td>`).join('')}<td class="num"><b>${kgC(W.tot.plasma)}</b></td><td class="num"><b>${kgC(W.tot.env)}</b></td></tr></tbody></table>`}
     <p class="small muted" style="margin:8px 0 0">Kg de piezas marcadas en el control de Producción esta semana, de las órdenes de plasma marcadas cortadas y de los remitos. La comparación es con la semana del ${semanaTxt(A.desde)}.</p></div>`;
+  const hAv = AV.length ? `<div class="panel kpisec"><h2>Avance de ${fo ? 'la obra' : 'las obras'} al ${fFecha(alDiaInf(W))}</h2>
+    ${AV.map(a => `<div class="av3" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)"><div>${fo ? '' : `<h3 style="margin:0 0 6px">${esc(nomO(a.o))}</h3>`}
+      ${a.g ? svg3D(a.g, conjuntos3D(a.g, a.F), S.giro3d?.[a.o.id] || 0) : `<div class="small muted">${a.ifc ? 'El IFC de esta obra se leyó con una versión anterior: para el modelo pintado, volver a leerlo en Producción → Control de producción → Avance pintado.' : 'Sin IFC cargado: va solo la torta.'}</div>`}</div>
+      <div><div style="display:flex;justify-content:center;margin-bottom:8px">${svgTorta(a.L, 70)}</div>${leyendaAv(a.L)}</div></div>`).join('')}
+    <p class="small muted" style="margin:10px 0 0">Cada pieza con el color de la última etapa a la que llegó, según el control de producción${W.hasta < hoy() ? ' al cierre de esa semana' : ''}.</p></div>` : '';
   const conObra = (r, t) => `${fo ? '' : `<b>${esc(r.o.codigo || r.o.id)}</b> · `}${t}`;
   const hEtapas = `<div class="panel kpisec"><h2>Etapas</h2><div class="kgrid">
     <div><h3>Empezaron</h3>${lista(todas('empezadas'), ({ r, x }) => `<li>${conObra(r, esc(x.nombre))} <span class="small muted">${fFecha(x.inicioReal)}</span></li>`)}
@@ -2437,7 +2463,7 @@ async function vistaInformes() {
       <label class="field" style="width:280px"><span>Obra</span><select id="infObra">${opts([['', 'Todas las obras'], ...K.obras.map(x => [x.o.id, nomO(x.o)])], fo)}</select></label>
       <button class="btn" data-act="infAct" title="Volver a leer los datos de todas las obras">↻ Actualizar</button></div>
     <p class="small muted" style="margin:-4px 0 12px">Semana del ${semanaTxt(lunes)}${lunes === lunesDe(hoy()) ? ' (esta semana, todavía en curso)' : ''} · datos leídos ${fHora(fechaLocal(K.t))}.</p>
-    ${hProd}${hEtapas}${hEnv}${hNotas}${hHist}`;
+    ${hProd}${hAv}${hEtapas}${hEnv}${hNotas}${hHist}`;
 }
 function guardarBorradorInf() {
   const k = claveInf(S.infLunes || lunesDe(hoy()), S.infObra || ''), n = Object.fromEntries($$('[data-infn]').map(t => [t.dataset.infn, t.value]));
@@ -2459,7 +2485,7 @@ async function guardarInforme() {
 // PDF / impresión con la estética del remito: franja roja con el logo blanco
 async function imprimirInforme() {
   const lunes = S.infLunes || lunesDe(hoy()), fo = S.infObra || '', K = S.kpi;
-  const g = await guardarInforme(), W = datosSemana(K, lunes, fo), ets = etInf(), nota = g.versiones.at(-1).notas || {};
+  const g = await guardarInforme(), W = datosSemana(K, lunes, fo), ets = etInf(), nota = g.versiones.at(-1).notas || {}, AV = await avanceInf(K, W);
   const o = fo ? K.obras.find(x => x.o.id === fo)?.o : null, obraTxt = o ? `${o.codigo} · ${o.nombre}${o.alias ? ' «' + o.alias + '»' : ''}` : 'Todas las obras';
   const cO = r => fo ? '' : `<b>${esc(r.o.codigo || r.o.id)}</b> · `, li = (l, f) => l.length ? l.map(f).join('') : '<div class="gris">Nada.</div>';
   const todas = k => W.rows.flatMap(r => r[k].map(x => ({ r, x })));
@@ -2473,6 +2499,7 @@ async function imprimirInforme() {
     <table><thead><tr>${fo ? '' : '<th>Obra</th>'}${ets.map(([, n]) => `<th style="text-align:right">${n}</th>`).join('')}<th style="text-align:right">Plasma</th><th style="text-align:right">Enviado</th></tr></thead><tbody>
       ${fo ? '' : W.rows.map(r => `<tr><td>${esc(r.o.codigo || r.o.id)} · ${esc(r.o.nombre || '')}</td>${ets.map(([i]) => `<td style="text-align:right">${r.et[i].kg ? nf(r.et[i].kg) : '—'}</td>`).join('')}<td style="text-align:right">${r.plasma.kgPiezas ? nf(r.plasma.kgPiezas) : '—'}</td><td style="text-align:right">${r.env ? nf(r.env) : '—'}</td></tr>`).join('')}
       <tr>${fo ? '' : '<td><b>TOTAL</b></td>'}${ets.map(([i]) => `<td style="text-align:right"><b>${nf(W.tot.et[i])}</b></td>`).join('')}<td style="text-align:right"><b>${nf(W.tot.plasma)}</b></td><td style="text-align:right"><b>${nf(W.tot.env)}</b></td></tr></tbody></table>
+    ${AV.length ? `${sec(`Avance de ${fo ? 'la obra' : 'las obras'} al ${fFecha(alDiaInf(W))}`)}<table><tbody>${AV.map(a => `<tr>${fo ? '' : `<td style="width:30%;vertical-align:middle"><b>${esc(a.o.codigo || a.o.id)}</b> · ${esc(a.o.nombre || '')}${a.g ? '<div class="gris">modelo pintado en la hoja siguiente</div>' : ''}</td>`}<td style="width:104px;vertical-align:middle">${svgTorta(a.L, 46)}</td><td style="vertical-align:middle">${leyendaAv(a.L)}</td></tr>`).join('')}</tbody></table>` : ''}
     <div class="bloques" style="grid-template-columns:1fr 1fr">
       <div class="bloque"><div class="bt">Etapas</div><div class="et">Empezaron</div><div class="v">${li(todas('empezadas'), ({ r, x }) => `<div>${cO(r)}${esc(x.nombre)} <span class="gris">${fFecha(x.inicioReal)}</span></div>`)}</div>
         <div class="et">Terminaron</div><div class="v">${li(todas('terminadas'), ({ r, x }) => `<div>${cO(r)}${esc(x.nombre)} <span class="gris">${fFecha(x.finReal)}</span></div>`)}</div></div>
@@ -2481,13 +2508,20 @@ async function imprimirInforme() {
     ${rems.length ? `${sec('Envíos')}<table><thead><tr><th>Remito</th><th>Fecha</th>${fo ? '' : '<th>Obra</th>'}<th>Qué</th><th style="text-align:right">kg</th></tr></thead><tbody>${rems.map(({ r, e }) => `<tr><td>${fmtRem(e.num)}</td><td>${fFecha(e.fecha)}</td>${fo ? '' : `<td>${esc(r.o.codigo || r.o.id)}</td>`}<td>${esc(e.tipo === 'viaje' ? 'Viaje N° ' + e.viajeN + ' del camión' : resumenItems(e))}</td><td style="text-align:right">${nf(totEnv(e).kg)}</td></tr>`).join('')}</tbody></table>` : ''}
     ${todas('errores').length ? `${sec('Errores registrados')}<table><tbody>${todas('errores').map(({ r, x }) => `<tr><td>${cO(r)}N° ${x.n} · ${esc(x.area || '')} · ${esc(x.titulo || x.descripcion || x.desc || '')}</td><td class="gris">${esc(x.gravedad || '')}${x.estado === 'resuelto' ? ' · resuelto' : ''}</td></tr>`).join('')}</tbody></table>` : ''}
     ${CAMPOS_INF.map(([k, t]) => `<div class="bloque" style="margin-top:4mm"><div class="bt">${t}</div><div class="v" style="white-space:pre-wrap;font-weight:500">${esc(nota[k] || '') || '<span class="gris">—</span>'}</div></div>`).join('')}
-    <div class="pie"><span>NAJE · Informe semanal · ${esc(obraTxt)}</span><span>Semana del ${semanaTxt(lunes)}</span></div></div>`;
+    <div class="pie"><span>NAJE · Informe semanal · ${esc(obraTxt)}</span><span>Semana del ${semanaTxt(lunes)}</span></div></div>
+    ${AV.filter(a => a.g).map(a => `<div class="hoja rem inf">
+      <div class="banda"><div style="width:58mm">${logoSVG('#ffffff', '#ffffff', '58mm')}</div>
+        <div style="text-align:right"><div class="titrem" style="font-size:22px">AVANCE PINTADO</div><div class="numrem">AL ${fFecha(alDiaInf(W))}</div>
+          <div class="obrem">${esc(`${a.o.codigo} · ${a.o.nombre}`)}<span>|</span>Semana del ${semanaTxt(lunes)}</div></div></div>
+      <div style="margin-top:5mm">${svg3D(a.g, conjuntos3D(a.g, a.F), S.giro3d?.[a.o.id] || 0)}</div>
+      <div style="display:flex;gap:10mm;align-items:center;margin-top:5mm">${svgTorta(a.L, 62)}<div style="flex:1">${leyendaAv(a.L)}</div></div>
+      <div class="pie"><span>NAJE · Avance pintado · ${esc(a.o.codigo || a.o.id)}</span><span>Cada pieza con el color de la última etapa a la que llegó</span></div></div>`).join('')}`;
   let destino = null; try { destino = await dir(['general', 'informes']); } catch (e) {}
   return salida('portrait', `INFORME SEMANAL ${lunes} ${o ? o.codigo : 'TODAS'}`, 'informes', fo, destino);
 }
 queueMicrotask(() => Object.assign(zinAcciones, { // zinAcciones se declara más abajo
   infSem(b) { guardarBorradorInf(); S.infLunes = diaF(dia(S.infLunes || lunesDe(hoy())) + +b.dataset.d); vistaInformes(); },
-  infAct() { guardarBorradorInf(); S.kpi = null; vistaInformes(); },
+  infAct() { guardarBorradorInf(); S.kpi = null; S.geoInf = null; vistaInformes(); },
   infAbrir(b) { guardarBorradorInf(); S.infLunes = b.dataset.l; S.infObra = b.dataset.o; vistaInformes(); window.scrollTo(0, 0); },
   async infGuardar() { await guardarInforme(); vistaInformes(); },
   async infImprimir() { await imprimirInforme(); vistaInformes(); },
@@ -3850,15 +3884,20 @@ const IFC = (() => {
     }
     const lista = Object.values(items);
     // geometría simplificada para el esquema: el eje de cada pieza (no las placas) como segmento 3D, y cada bulón
+    // conjunto de cada pieza (IfcElementAssembly con su marca, "V/5"): para pintar la vista 3D con el avance de cada conjunto
+    const padre = new Map(); for (const [id, e] of E) if (e.t === 'IFCRELAGGREGATES') { const a = get(id).a, p = R(a[4]); if (get(p)?.t === 'IFCELEMENTASSEMBLY') for (const o of a[5] || []) padre.set(o.r, p); }
+    const cjI = new Map(), cj = [];
+    const cjDe = id => { let p = padre.get(id), n = 0; while (p && padre.has(p) && n++ < 6) p = padre.get(p); if (!p) return -1;
+      if (!cjI.has(p)) { cjI.set(p, cj.length); cj.push(String(get(p).a[7] || '').replace(/\s/g, '').toUpperCase()); } return cjI.get(p); };
     const pz = [], vistos = new Set();
     for (const ls of grilla.values()) for (const s of ls) {
       if (vistos.has(s) || s.cat === 'placa') continue; vistos.add(s);
       const cx = (s.b[0] + s.b[2]) / 2, cy = (s.b[1] + s.b[3]) / 2, p0 = enLocal(s, cx, cy, 0), p1 = enLocal(s, cx, cy, s.h);
-      pz.push([ORD_CAT.indexOf(s.cat), ...p0.map(Math.round), ...p1.map(Math.round), Math.round(Math.max(s.b[2] - s.b[0], s.b[3] - s.b[1])), s.pf || '', s.marca || '']);
+      pz.push([ORD_CAT.indexOf(s.cat), ...p0.map(Math.round), ...p1.map(Math.round), Math.round(Math.max(s.b[2] - s.b[0], s.b[3] - s.b[1])), s.pf || '', s.marca || '', cjDe(s.id)]);
     }
     // ejes de letra (A, B…): su posición a lo largo del pórtico, para ubicar un bulón "a tantos metros del eje A"
     const filasS = nrm ? fam.let.map(x => [x.tag, Math.round(x.p0[0] * -nrm[1] + x.p0[1] * nrm[0])]) : [];
-    const geo = { nrm, ejes: ejes.map(e => [e.tag, Math.round(e.c)]), filas: filasS, cats: ORD_CAT, pz, bl, ks: [...gk.keys()], us: [...gu.keys()] };
+    const geo = { nrm, ejes: ejes.map(e => [e.tag, Math.round(e.c)]), filas: filasS, cats: ORD_CAT, pz, cj, bl, ks: [...gk.keys()], us: [...gu.keys()] };
     // cuántas piezas se clasificaron por su conjunto (lista de partes) y cuántas por la geometría
     const todasS = [...new Set([...grilla.values()].flat())], conMarca = todasS.filter(s => s.porLista).length;
     /* nueces de fundición (hillside): una en cada punta roscada de tensor. Con la lista de partes, las puntas son las varillas
@@ -4196,7 +4235,11 @@ function nombresDeArchivos(files) {
 async function docTaller() {
   if (!S.taller) S.taller = await new Doc(['obras', S.obraId], 'taller').cargar();
   if (!S.taller.datos) S.taller.datos = { piezas: [], tipos: { ...TIPOS_BASE }, nombres: {}, planos: [], ejesManual: {}, orden: 'asc', avance: {}, viajes: [], camion: { ...CAMION_BASE } };
-  const d = S.taller.datos; d.tipos = { ...TIPOS_BASE, ...(d.tipos || {}) }; d.camion = { ...CAMION_BASE, ...(d.camion || {}) };
+  normTaller(S.taller.datos); return S.taller;
+}
+// completa lo que falta y pasa los datos viejos al formato de ahora (también para leer el taller de otra obra en los informes)
+function normTaller(d) {
+  d.tipos = { ...TIPOS_BASE, ...(d.tipos || {}) }; d.camion = { ...CAMION_BASE, ...(d.camion || {}) };
   if ((d.camionV || 0) < 2) { d.camion.altoMax = Math.min(d.camion.altoMax, 2000); delete d.camion.anchoDel; d.camionV = 2; } // alto real: hasta 2 m
   for (const k of ['nombres', 'ejesManual', 'avance']) d[k] = d[k] || {}; for (const k of ["piezas", "planos", "viajes", "tareas"]) d[k] = d[k] || [];
   d.etapasTipo = { ...ETAPAS_TIPO_BASE, ...(d.etapasTipo || {}) };
@@ -4204,7 +4247,7 @@ async function docTaller() {
   if ((d.etapasV || 1) < 2) { for (const k of Object.keys(d.etapasTipo)) if (!d.etapasTipo[k].includes(I_COR)) d.etapasTipo[k] = [I_COR, ...d.etapasTipo[k]]; d.etapasV = 2; }
   // versión anterior con 8 etapas (tenía "espera de pintura" y "galpón"): se pasa a las 6 de ahora
   if ((d.avanceV || 1) < 2) { for (const k of Object.keys(d.avance)) { const a = d.avance[k]; if (a.length === 8) d.avance[k] = [a[0], a[1], a[2], a[3], a[6], a[7]]; } d.avanceV = 2; }
-  return S.taller;
+  return d;
 }
 // un tipo siempre tiene alguna etapa de fabricación: si quedó solo "Enviado" (o nada), vale lo de siempre para ese tipo
 const etapasDe = p => {
@@ -4295,7 +4338,7 @@ async function vistaTaller(sub = '', herr = 'taller') {
   crumbs([['Obras', '#/'], [o.codigo + ' · ' + o.nombre, hrefObra(S.obraId)], [nomH, sub ? hrefObra(S.obraId, herr) : null], ...(sub ? [[tabs.find(t => t[0] === sub)?.[1] || sub]] : [])]);
   const cab = `<div class="bar"><h1 class="grow"><span class="mono" style="color:var(--accent)">${esc(o.codigo)}</span> ${nomH}</h1>${herrObra(o).filter(h => TABS_H[h] && h !== herr).map(h => `<a class="btn" href="${hrefObra(S.obraId, h)}">▸ ${HERRAMIENTAS[h]}</a>`).join('')}<a class="btn" href="${hrefObra(S.obraId)}">← Volver a la obra</a></div>
     <nav class="tabs">${tabs.map(([v, t]) => `<a href="${hrefObra(S.obraId, herr + (v ? '/' + v : ''))}" class="${sub === v ? 'on' : ''}">${t}</a>`).join('')}</nav>`;
-  if (herr === 'tecnica' && !sub && T().ifc?.conGeo) await geoIfc(); // para ubicar los bulones sin identificar
+  if ((herr === 'tecnica' && !sub || sub === 'control' && S.tModo === 'vista3d') && T().ifc?.conGeo) await geoIfc(); // para ubicar los bulones sin identificar
   if (herr === 'tecnica' && sub === 'ingenieria') return vistaIng(cab);
   if (herr === 'tecnica') { app.innerHTML = cab + (sub === 'computo' ? htmlComputoT() : sub === 'tareas' ? htmlTareasT() : htmlBulT()); return; }
   const sinLista = !piezasProd().length && sub !== "";
@@ -5138,7 +5181,7 @@ function htmlControlT() {
       <button class="btn" data-act="tPdfControl" title="PDF con el diseño del control (tablas por eje)">Exportar PDF</button>${btnSalida("tImprimirControl", "Imprimir")}</div>`;
   const estados = `<div class="estcards">${ESTADOS_P.map(tarjetaEst).join('')}</div>
     ${S.tEst === 'lis' ? `<div class="bar" style="margin:-4px 0 12px"><span class="small muted grow">Pintadas (o terminadas, si ese tipo no se pinta) y todavía no enviadas.</span><a class="btn primary sm" href="${hrefObra(S.obraId, 'taller/camion')}">Armar la carga del camión →</a></div>` : ''}`;
-  const modos = `<div class="seg" style="margin-bottom:12px">${[['marcar', 'Marcar avance'], ['consultar', 'Consultar por eje'], ['tipos', 'Etapas por tipo']].map(([v, t]) => `<button type="button" data-act="tModo" data-v="${v}" class="${modo === v ? 'on' : ''}">${t}</button>`).join('')}</div>`;
+  const modos = `<div class="seg" style="margin-bottom:12px">${[['marcar', 'Marcar avance'], ['consultar', 'Consultar por eje'], ['vista3d', 'Avance pintado'], ['tipos', 'Etapas por tipo']].map(([v, t]) => `<button type="button" data-act="tModo" data-v="${v}" class="${modo === v ? 'on' : ''}">${t}</button>`).join('')}</div>`;
   let cuerpo = '';
   if (modo === 'marcar') {
     // con un eje elegido: por marca; sin eje: agrupadas por tipo (todas las columnas juntas, todas las vigas juntas…)
@@ -5168,7 +5211,8 @@ function htmlControlT() {
         <table class="tprod" style="margin-top:8px"><tbody>${ordenFilas(l, ejes).map(f => `<tr><td class="mono"><b>${esc(f.p.k)}</b></td><td class="small">${esc(tipoDe(f.p))}</td><td class="num">${f.n}</td><td class="num">${nf(f.n * f.p.kg)}</td>
           <td class="small">${estadoTxt(f)}</td></tr>`).join('')}</tbody></table></details>`; }).join('')}</div>
       <div class="leyenda">${ESTADOS_P.map(([, t, c]) => `<span><i style="background:${c}"></i>${t}</span>`).join('')}</div>`;
-  } else {
+  } else if (modo === 'vista3d') cuerpo = html3D(F, base);
+  else {
     const pres = [...new Set(T().piezas.map(p => p.pre))].sort();
     cuerpo = `<div class="panel tablewrap"><div class="bar" style="margin:0 0 10px;padding:10px 12px;border-radius:6px;background:#fdf3e3;border:1px solid #e9c98d"><span class="grow"><b>Esto no es el avance.</b> Acá se elige por qué etapas pasa cada tipo de pieza (por ejemplo, los anclajes no se pintan). Lo fabricado se marca en <b>Marcar avance</b>, donde se pueden tildar muchas piezas juntas.</span><button type="button" class="btn sm" data-act="tModo" data-v="marcar">Ir a Marcar avance</button></div>
       <p class="small muted" style="margin:0 0 8px">Las etapas destildadas no aparecen para marcar en ese tipo. "Enviado" lo tienen todas, y cada tipo tiene que tener por lo menos una etapa de fabricación.</p>
@@ -5176,6 +5220,109 @@ function htmlControlT() {
       ${pres.map(pr => { const ej = { pre: pr }, et = etapasDe(ej); return `<tr><td><b class="mono">${esc(pr)}</b> <span class="small muted">${esc(T().tipos[pr] || '')}</span></td>${ORDEN_T.map(i => `<td style="text-align:center"><input type="checkbox" data-tet="${esc(pr)}" data-i="${i}" ${et.includes(i) ? 'checked' : ''} ${i === I_ENV ? 'disabled' : ''}></td>`).join('')}</tr>`; }).join('')}</tbody></table></div>`;
   }
   return filtros + estados + modos + cuerpo;
+}
+/* ---------- avance pintado: el modelo 3D y la torta ----------
+   Como el plano general pintado a mano: cada conjunto del IFC (IfcElementAssembly, "V/5") se pinta con la última etapa a la
+   que llegó. El control dice cuántas de cada marca y eje van por etapa; adentro de un eje se toman en orden de posición.
+   Las obras sin IFC solo llevan la torta. */
+const COLOR_ET = { '-1': '#cfd3d8', [I_COR]: '#f2c230', 0: '#ee8a2a', 1: '#d6453b', 2: '#b0418f', 3: '#6c4bb8', 4: '#2f7fc1', 5: '#2e9e5b' };
+const estadosAv = () => [[-1, 'Sin empezar'], ...ORDEN_T.map(i => [i, ETAPAS_T[i][1]])];
+// la última etapa a la que llegó la pieza número j (0, 1, 2…) de una fila del control
+const etapaPieza = (f, j) => { let r = -1; for (const i of f.et) if ((f.av[i] || 0) > j) r = i; return r; };
+// kg y piezas en cada estado
+function tortaAv(F) {
+  const kg = {}, n = {};
+  for (const f of F) for (let j = 0; j < f.n; j++) { const e = etapaPieza(f, j); kg[e] = (kg[e] || 0) + (f.p.kg || 0); n[e] = (n[e] || 0) + 1; }
+  return estadosAv().map(([i, t]) => ({ i, t, c: COLOR_ET[i], kg: kg[i] || 0, n: n[i] || 0 }));
+}
+// el avance como estaba al terminar el día "hasta": se deshacen los movimientos posteriores (para los informes de semanas pasadas)
+function filasAl(F, movs, hasta) {
+  if (!hasta || hasta >= hoy()) return F;
+  const G = F.map(f => ({ ...f, av: [...f.av] })), des = {};
+  for (const m of movs || []) if (m.d > hasta) { const k = m.k + '|' + m.i; des[k] = (des[k] || 0) + m.n; }
+  for (const [kk, n] of Object.entries(des)) {
+    const j = kk.lastIndexOf('|'), k = kk.slice(0, j), i = +kk.slice(j + 1); let r = n;
+    for (const f of G.filter(f => f.p.k === k).reverse()) { if (!r) break;
+      const q = r > 0 ? Math.min(r, f.av[i] || 0) : Math.max(r, (f.av[i] || 0) - f.n); f.av[i] = (f.av[i] || 0) - q; r -= q; }
+  }
+  return G;
+}
+// las filas del control de otra obra, con su taller.json (para los informes)
+function filasDeTaller(datos) {
+  const prev = S.taller; S.taller = { datos: normTaller(structuredClone(datos)) };
+  try { return filasProd(); } finally { S.taller = prev; }
+}
+// cada conjunto del IFC con su marca, su eje (el más cercano) y la etapa que le toca
+function conjuntos3D(g, F) {
+  const [nx, ny] = g.nrm || [1, 0], dx = -ny, dy = nx, C = g.cj.map((k, ix) => ({ ix, k, P: [0, 0, 0], n: 0 }));
+  for (const q of g.pz) { const c = C[q[10]]; if (!c) continue; for (let m = 0; m < 3; m++) c.P[m] += (q[1 + m] + q[4 + m]) / 2; c.n++; }
+  const porK = {};
+  for (const c of C) { if (!c.n) continue; c.P = c.P.map(v => v / c.n); const cc = c.P[0] * nx + c.P[1] * ny;
+    c.e = g.ejes.length ? g.ejes.reduce((m, x) => Math.abs(x[1] - cc) < Math.abs(m[1] - cc) ? x : m)[0] : ''; c.o = [cc, c.P[0] * dx + c.P[1] * dy, c.P[2]]; (porK[c.k] = porK[c.k] || []).push(c); }
+  const filasK = {}; for (const f of F) (filasK[f.p.k] = filasK[f.p.k] || []).push(f);
+  const est = new Map();
+  for (const [k, L] of Object.entries(porK)) {
+    const fs = filasK[k] || [], usado = fs.map(() => 0), libres = new Set(L);
+    L.sort((a, b) => a.o[0] - b.o[0] || a.o[1] - b.o[1] || a.o[2] - b.o[2]);
+    const asig = (f, fi, c) => { est.set(c.ix, { f, et: etapaPieza(f, usado[fi]++) }); libres.delete(c); };
+    // primero los que están en el eje de la fila; lo que sobra, en orden
+    fs.forEach((f, fi) => { for (const c of L) if (usado[fi] < f.n && libres.has(c) && String(c.e) === String(f.e)) asig(f, fi, c); });
+    fs.forEach((f, fi) => { for (const c of L) if (usado[fi] < f.n && libres.has(c)) asig(f, fi, c); });
+  }
+  return est;
+}
+// vista isométrica como la del plano general de Tekla, con cada pieza pintada por la etapa de su conjunto.
+// giro: 0 a 3 (de a 90°); ver(f): si la fila se pinta (los filtros del control); las demás quedan grises
+function svg3D(g, est, giro = 0, ver = null) {
+  const n0 = g.nrm ? Math.atan2(g.nrm[1], g.nrm[0]) : 0, az = n0 + Math.PI / 4 + giro * Math.PI / 2, el = Math.PI / 6;
+  const ca = Math.cos(az), sa = Math.sin(az), ce = Math.cos(el), se = Math.sin(el);
+  const pr = p => { const u = p[0] * ca + p[1] * sa, w = -p[0] * sa + p[1] * ca; return [u, p[2] * ce + w * se, w * ce - p[2] * se]; };
+  const [nx, ny] = g.nrm || [1, 0], dx = -ny, dy = nx, cc = p => p[0] * nx + p[1] * ny, ss = p => p[0] * dx + p[1] * dy;
+  const segs = g.pz.map(q => { const a = pr(q.slice(1, 4)), b = pr(q.slice(4, 7)); return { q, a, b, d: (a[2] + b[2]) / 2 }; }).sort((x, y) => y.d - x.d);
+  // grilla de ejes en el piso
+  const C = g.pz.flatMap(q => [cc(q.slice(1, 4)), cc(q.slice(4, 7))]), Sx = g.pz.flatMap(q => [ss(q.slice(1, 4)), ss(q.slice(4, 7))]);
+  const c0 = Math.min(...C) - 1500, c1 = Math.max(...C) + 1500, s0 = Math.min(...Sx) - 1500, s1 = Math.max(...Sx) + 1500;
+  const P = (c, s) => pr([c * nx + s * dx, c * ny + s * dy, 0]);
+  const lineas = [...g.ejes.map(([t, c]) => [t, P(c, s0), P(c, s1)]), ...(g.filas || []).map(([t, s]) => [t, P(c0, s), P(c1, s)])];
+  const pts = [...segs.flatMap(s => [s.a, s.b]), ...lineas.flatMap(l => [l[1], l[2]])];
+  const x0 = Math.min(...pts.map(p => p[0])), x1 = Math.max(...pts.map(p => p[0])), y0 = Math.min(...pts.map(p => p[1])), y1 = Math.max(...pts.map(p => p[1]));
+  const W = 1000, k = (W - 60) / Math.max(1, x1 - x0), H = Math.round((y1 - y0) * k + 60), X = x => (30 + (x - x0) * k).toFixed(1), Y = y => (30 + (y1 - y) * k).toFixed(1);
+  let s = `<svg class="m3d" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" font-family="Arial">`;
+  for (const [t, a, b] of lineas) s += `<line x1="${X(a[0])}" y1="${Y(a[1])}" x2="${X(b[0])}" y2="${Y(b[1])}" stroke="#9aa0a6" stroke-width=".8" stroke-dasharray="10 4 2 4"/>
+    <circle cx="${X(a[0])}" cy="${Y(a[1])}" r="9" fill="#fff" stroke="#6b7280"/><text x="${X(a[0])}" y="${Y(a[1])}" dy="4" font-size="11" text-anchor="middle" fill="#374151">${esc(t)}</text>`;
+  for (const { q, a, b } of segs) {
+    const e = est?.get(q[10]), pinta = e && (!ver || ver(e.f)), col = pinta ? COLOR_ET[e.et] : '#eceef1', w = Math.max(1, Math.min(7, q[7] * k));
+    const tt = e ? `${e.f.p.k} · ${nomEje(e.f.e)} · ${e.et < 0 ? 'sin empezar' : ETAPAS_T[e.et][1].toLowerCase()}` : (g.cj[q[10]] || q[9] || '') + (q[10] >= 0 ? ' · no está en el control' : '');
+    const L = `x1="${X(a[0])}" y1="${Y(a[1])}" x2="${X(b[0])}" y2="${Y(b[1])}"`;
+    s += `<g><title>${esc(tt)}</title><line ${L} stroke="${pinta ? '#3a3f45' : '#b8bdc4'}" stroke-width="${(w + 1.4).toFixed(1)}"/><line ${L} stroke="${col}" stroke-width="${w.toFixed(1)}"/></g>`;
+  }
+  return s + '</svg>';
+}
+function svgTorta(L, r = 70) {
+  const tot = L.reduce((s, x) => s + x.kg, 0), c = r + 2, D = 2 * r + 4; if (!tot) return '';
+  let a = -Math.PI / 2, s = `<svg viewBox="0 0 ${D} ${D}" width="${D}" height="${D}" xmlns="http://www.w3.org/2000/svg">`;
+  const pt = t => `${(c + r * Math.cos(t)).toFixed(2)},${(c + r * Math.sin(t)).toFixed(2)}`;
+  for (const x of L) { if (!x.kg) continue; const da = x.kg / tot * 2 * Math.PI, tt = `<title>${x.t}: ${nf(x.kg)} kg (${pctTxt(x.kg, tot)})</title>`;
+    s += da > 2 * Math.PI - 1e-6 ? `<circle cx="${c}" cy="${c}" r="${r}" fill="${x.c}">${tt}</circle>`
+      : `<path d="M${c},${c} L${pt(a)} A${r},${r} 0 ${da > Math.PI ? 1 : 0} 1 ${pt(a + da)} Z" fill="${x.c}" stroke="#fff" stroke-width="1.5">${tt}</path>`; a += da; }
+  return s + '</svg>';
+}
+function leyendaAv(L) {
+  const tot = L.reduce((s, x) => s + x.kg, 0);
+  return `<div class="leyav">${L.map(x => `<i style="background:${x.c}"></i><span>${x.t}</span><b>${nf(x.kg)} kg</b><span class="gris muted">${pctTxt(x.kg, tot)}</span>`).join('')}</div>`;
+}
+// la pestaña del control de producción
+function html3D(F, base) {
+  const g = S.ifcGeo, L = tortaAv(base), giro = S.giro3d?.[S.obraId] || 0, enBase = new Set(base);
+  const torta = `<div><h3 style="margin:0 0 8px">Avance en kg${base.length < F.length ? ' (filtrado)' : ''}</h3><div style="display:flex;justify-content:center;margin-bottom:10px">${svgTorta(L, 90) || '<div class="small muted">Sin piezas.</div>'}</div>${leyendaAv(L)}</div>`;
+  let modelo;
+  if (!T().ifc) modelo = `<div class="empty">Esta obra no tiene el IFC cargado: va solo la torta. Para ver el modelo pintado, subí el IFC en <a href="${hrefObra(S.obraId, 'archivos')}">Archivos de la obra</a>.</div>`;
+  else if (!g?.cj) modelo = `<div class="empty">El IFC se leyó con una versión anterior, que no guardaba los conjuntos. <button class="btn primary" data-act="t3dLeer">Volver a leer el IFC</button></div>`;
+  else { const est = conjuntos3D(g, F), dib = new Set(g.pz.map(q => q[10])), falta = [...new Set(g.cj.filter((k, ix) => dib.has(ix) && !est.has(ix)))].sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
+    modelo = `<div class="bar" style="margin:0 0 6px"><span class="grow small muted">Cada pieza con el color de la última etapa a la que llegó su conjunto. Pasá el mouse por una pieza para ver su marca.${base.length < F.length ? ' Las que no entran en el filtro quedan grises.' : ''}</span>
+      <button class="btn sm" data-act="t3dGiro" data-d="-1" title="Girar">↺</button><button class="btn sm" data-act="t3dGiro" data-d="1" title="Girar">↻</button></div>${svg3D(g, est, giro, f => enBase.has(f))}
+      ${falta.length ? `<p class="small muted" style="margin:6px 0 0">En el IFC hay conjuntos que no están (o sobran) en la lista de piezas y quedan sin pintar: <b>${falta.map(esc).join(', ')}</b>.</p>` : ''}`; }
+  return `<div class="panel av3"><div>${modelo}</div>${torta}</div>`;
 }
 /* ---------- carga del camión ----------
    Todo va acostado sobre tacos. Cada marca tiene un prototipo: su silueta en planta (la del alma, leída del NC o DXF, o un
@@ -5566,6 +5713,8 @@ async function rerenderT() { const y = window.scrollY; await render(); window.sc
 Object.assign(zinAcciones, {
   async tEjeAuto(b) { const k = b.closest('[data-k]').dataset.k; delete T().ejesManual[k]; await tGuardar(`Producción: ${k} vuelve a la asignación de los planos`); render(); },
   tModo(b) { S.tModo = b.dataset.v; rerenderT(); },
+  t3dGiro(b) { (S.giro3d = S.giro3d || {})[S.obraId] = (((S.giro3d[S.obraId] || 0) + +b.dataset.d) % 4 + 4) % 4; rerenderT(); },
+  async t3dLeer() { await releerListaIfc(); S.ifcGeo = null; rerenderT(); },
   tEst(b) { S.tEst = S.tEst === b.dataset.v ? '' : b.dataset.v; S.tSel = new Set(); if (S.tModo === 'tipos') S.tModo = 'marcar'; rerenderT(); },
   // clic en una etapa: si no estaba completa la completa (y las anteriores); si estaba, la desmarca (y las posteriores)
   tPill(b) {
