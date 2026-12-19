@@ -750,6 +750,7 @@ svg.m3d { width: 100%; height: auto; display: block; background: #fff; }
 .leyav { display: grid; grid-template-columns: 14px 1fr auto auto; gap: 5px 8px; font-size: 13px; align-items: center; }
 .leyav i { width: 14px; height: 14px; border-radius: 3px; display: block; }
 .leyav b { text-align: right; font-variant-numeric: tabular-nums; }
+svg.m3d g[data-r] { cursor: pointer; } svg.m3d g[data-r]:hover line:last-child { stroke: #111827; }
 .estcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; margin-bottom: 12px; }
 .estcard { position: relative; overflow: hidden; text-align: left; border: 1px solid var(--line); border-left: 4px solid var(--c); border-radius: var(--r); background: var(--panel); color: var(--ink); padding: 10px 12px; display: grid; gap: 2px; }
 .estcard span:first-child { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
@@ -3496,10 +3497,10 @@ Object.assign(zinAcciones, {
    Listado de piezas (planilla "Lista de partes en conjuntos" de Advance Steel), ejes de montaje (leídos de los PDF
    de montaje), control de producción por eje (ensamblado → enviado) y carga del camión.
    Todo se guarda en obras/<código>/taller.json. */
-const ETAPAS_T = [['ens', 'Ensamblado', 'Ens.'], ['sol', 'Soldado', 'Sold.'], ['rep', 'Replanteado', 'Repl.'], ['res', 'Resoldado', 'Resold.'], ['pin', 'Pintado', 'Pint.'], ['env', 'Enviado', 'Env.'], ['cor', 'Cortado', 'Corte']];
-const I_PIN = 4, I_ENV = 5, I_COR = 6;
+const ETAPAS_T = [['ens', 'Ensamblado', 'Ens.'], ['sol', 'Soldado', 'Sold.'], ['rep', 'Replanteado', 'Repl.'], ['res', 'Resoldado', 'Resold.'], ['pin', 'Pintado', 'Pint.'], ['env', 'Enviado', 'Env.'], ['cor', 'Cortado', 'Corte'], ['rec', 'Recibido', 'Recib.']];
+const I_PIN = 4, I_ENV = 5, I_COR = 6, I_REC = 7; // Recibido: lo que se compra a medida (correas, tornapuntas): llegó y se controló
 // Corte se agregó después: se guarda al final (los avances de antes no se mueven) pero va primero
-const ORDEN_T = [I_COR, 0, 1, 2, 3, 4, 5], posT = i => ORDEN_T.indexOf(i);
+const ORDEN_T = [I_REC, I_COR, 0, 1, 2, 3, 4, 5], posT = i => ORDEN_T.indexOf(i);
 // etapas de cada tipo de pieza (se cambian en "Etapas por tipo"): los anclajes se cortan, se arman y se envían, nada más
 const ETAPAS_TIPO_BASE = { AN: [I_COR, 0, 5] };
 // estados que salen solos: lo fabricado y sin pintar espera pintura; lo pintado y sin enviar está listo para enviar
@@ -4253,7 +4254,7 @@ function normTaller(d) {
 const etapasDe = p => {
   let e = p.tarea ? p.et : T().etapasTipo[p.pre];
   if (!p.tarea && !(e || []).some(i => i !== I_ENV)) e = ETAPAS_TIPO_BASE[p.pre];
-  return e && e.some(i => i !== I_ENV) ? [...new Set([...e, I_ENV])].sort((a, b) => posT(a) - posT(b)) : ORDEN_T.slice();
+  return e && e.some(i => i !== I_ENV) ? [...new Set([...e, I_ENV])].sort((a, b) => posT(a) - posT(b)) : ORDEN_T.filter(i => i !== I_REC);
 };
 const T = () => S.taller.datos;
 const etapaTaller = () => etapaDe(S.obra.datos, 'taller')?.id || 'armado';
@@ -4306,7 +4307,7 @@ function filasProd() {
   return out;
 }
 // lo que ya pasó a otra etapa está cortado (avances de antes de que existiera Corte)
-const conCorte = (a, et) => { if (!et.includes(I_COR)) return a; const m = Math.max(0, ...et.filter(j => j !== I_COR).map(j => a[j] || 0)); if ((a[I_COR] || 0) >= m) return a; const b = [...a]; b[I_COR] = m; return b; };
+const conCorte = (a, et) => { if (!et.includes(I_COR)) return a; const m = Math.max(0, ...et.filter(j => posT(j) > posT(I_COR)).map(j => a[j] || 0)); if ((a[I_COR] || 0) >= m) return a; const b = [...a]; b[I_COR] = m; return b; };
 // marcar la etapa i con v piezas: las etapas anteriores quedan por lo menos en v y las posteriores no pueden pasar de v
 function aplicarEtapa(f, i, v) {
   const k = f.p.k + '|' + f.e, antes = (T().avance[k] || []).slice(0, ETAPAS_T.length), a = conCorte(antes, f.et).slice(); while (a.length < ETAPAS_T.length) a.push(0);
@@ -5225,7 +5226,7 @@ function htmlControlT() {
    Como el plano general pintado a mano: cada conjunto del IFC (IfcElementAssembly, "V/5") se pinta con la última etapa a la
    que llegó. El control dice cuántas de cada marca y eje van por etapa; adentro de un eje se toman en orden de posición.
    Las obras sin IFC solo llevan la torta. */
-const COLOR_ET = { '-1': '#cfd3d8', [I_COR]: '#f2c230', 0: '#ee8a2a', 1: '#d6453b', 2: '#b0418f', 3: '#6c4bb8', 4: '#2f7fc1', 5: '#2e9e5b' };
+const COLOR_ET = { '-1': '#cfd3d8', [I_REC]: '#8fb3a3', [I_COR]: '#f2c230', 0: '#ee8a2a', 1: '#d6453b', 2: '#b0418f', 3: '#6c4bb8', 4: '#2f7fc1', 5: '#2e9e5b' };
 const estadosAv = () => [[-1, 'Sin empezar'], ...ORDEN_T.map(i => [i, ETAPAS_T[i][1]])];
 // la última etapa a la que llegó la pieza número j (0, 1, 2…) de una fila del control
 const etapaPieza = (f, j) => { let r = -1; for (const i of f.et) if ((f.av[i] || 0) > j) r = i; return r; };
@@ -5273,7 +5274,7 @@ function conjuntos3D(g, F) {
 }
 // vista isométrica como la del plano general de Tekla, con cada pieza pintada por la etapa de su conjunto.
 // giro: 0 a 3 (de a 90°); ver(f): si la fila se pinta (los filtros del control); las demás quedan grises
-function svg3D(g, est, giro = 0, ver = null) {
+function svg3D(g, est, giro = 0, ver = null, sel = null) {
   const n0 = g.nrm ? Math.atan2(g.nrm[1], g.nrm[0]) : 0, az = n0 + Math.PI / 4 + giro * Math.PI / 2, el = Math.PI / 6;
   const ca = Math.cos(az), sa = Math.sin(az), ce = Math.cos(el), se = Math.sin(el);
   const pr = p => { const u = p[0] * ca + p[1] * sa, w = -p[0] * sa + p[1] * ca; return [u, p[2] * ce + w * se, w * ce - p[2] * se]; };
@@ -5294,7 +5295,8 @@ function svg3D(g, est, giro = 0, ver = null) {
     const e = est?.get(q[10]), pinta = e && (!ver || ver(e.f)), col = pinta ? COLOR_ET[e.et] : '#eceef1', w = Math.max(1, Math.min(7, q[7] * k));
     const tt = e ? `${e.f.p.k} · ${nomEje(e.f.e)} · ${e.et < 0 ? 'sin empezar' : ETAPAS_T[e.et][1].toLowerCase()}` : (g.cj[q[10]] || q[9] || '') + (q[10] >= 0 ? ' · no está en el control' : '');
     const L = `x1="${X(a[0])}" y1="${Y(a[1])}" x2="${X(b[0])}" y2="${Y(b[1])}"`;
-    s += `<g><title>${esc(tt)}</title><line ${L} stroke="${pinta ? '#3a3f45' : '#b8bdc4'}" stroke-width="${(w + 1.4).toFixed(1)}"/><line ${L} stroke="${col}" stroke-width="${w.toFixed(1)}"/></g>`;
+    const r = e ? e.f.p.k + '|' + e.f.e : '', mar = sel && r && sel.has(r);
+    s += `<g${sel && r ? ` data-act="t3dPz" data-r="${esc(r)}"` : ''}><title>${esc(tt)}</title><line ${L} stroke="${mar ? '#0b1220' : pinta ? '#3a3f45' : '#b8bdc4'}" stroke-width="${(w + (mar ? 4 : 1.4)).toFixed(1)}"/><line ${L} stroke="${col}" stroke-width="${w.toFixed(1)}"/></g>`;
   }
   return s + '</svg>';
 }
@@ -5320,9 +5322,22 @@ function html3D(F, base) {
   else if (!g?.cj) modelo = `<div class="empty">El IFC se leyó con una versión anterior, que no guardaba los conjuntos. <button class="btn primary" data-act="t3dLeer">Volver a leer el IFC</button></div>`;
   else { const est = conjuntos3D(g, F), dib = new Set(g.pz.map(q => q[10])), falta = [...new Set(g.cj.filter((k, ix) => dib.has(ix) && !est.has(ix)))].sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
     modelo = `<div class="bar" style="margin:0 0 6px"><span class="grow small muted">Cada pieza con el color de la última etapa a la que llegó su conjunto. Pasá el mouse por una pieza para ver su marca.${base.length < F.length ? ' Las que no entran en el filtro quedan grises.' : ''}</span>
-      <button class="btn sm" data-act="t3dGiro" data-d="-1" title="Girar">↺</button><button class="btn sm" data-act="t3dGiro" data-d="1" title="Girar">↻</button></div>${svg3D(g, est, giro, f => enBase.has(f))}
+      <button class="btn sm" data-act="t3dGiro" data-d="-1" title="Girar">↺</button><button class="btn sm" data-act="t3dGiro" data-d="1" title="Girar">↻</button></div>${svg3D(g, est, giro, f => enBase.has(f), S.tSel || (S.tSel = new Set()))}
       ${falta.length ? `<p class="small muted" style="margin:6px 0 0">En el IFC hay conjuntos que no están (o sobran) en la lista de piezas y quedan sin pintar: <b>${falta.map(esc).join(', ')}</b>.</p>` : ''}`; }
-  return `<div class="panel av3"><div>${modelo}</div>${torta}</div>`;
+  // marcar desde el modelo: clic en una pieza elige su marca en ese eje; o todo un eje de una vez
+  const sel = S.tSel || (S.tSel = new Set()), elegidas = ordenFilas(F.filter(f => sel.has(f.p.k + '|' + f.e)), ordenEjes(F.map(f => f.e)));
+  const ejesB = ordenEjes(base.map(f => f.e));
+  const pill = (f, i) => { if (!f.et.includes(i)) return '<span class="pill na" title="No corresponde a este tipo">—</span>';
+    const v = f.av[i], c = v >= f.n ? 'ok' : v > 0 ? 'par' : '';
+    return `<button class="pill ${c}" data-act="tPill" data-i="${i}" title="${ETAPAS_T[i][1]}${f.n > 1 ? ' · clic derecho para poner una cantidad' : ''}">${ETAPAS_T[i][2]}${f.n > 1 && v > 0 && v < f.n ? ` <small>${v}/${f.n}</small>` : ''}</button>`; };
+  const marcar = `<div class="bulk on" style="margin-bottom:10px;flex-wrap:wrap">${g?.cj ? '<b>Tocá piezas del modelo para elegirlas</b>' : '<b>Elegí un eje para marcarlo</b>'}<span class="small muted">o un eje entero:</span>
+      ${ejesB.map(e => `<button class="btn sm" data-act="t3dEje" data-e="${esc(e)}">${esc(nomEje(e))}</button>`).join('')}
+      ${elegidas.length ? `<span class="small muted" style="margin-left:8px">${elegidas.length} elegida${elegidas.length > 1 ? 's' : ''} · marcar como:</span>${ORDEN_T.map(i => `<button class="btn sm" data-act="tMarcarSel" data-i="${i}">${ETAPAS_T[i][1]}</button>`).join('')}<button class="btn sm" data-act="tMarcarSel" data-i="-1">Sin empezar</button><button class="btn sm" data-act="tLimpiarSel">Quitar selección</button>` : ''}
+      <span class="grow"></span>${S.tUndo ? `<button class="btn sm" data-act="tDeshacer" title="${esc(S.tUndo.texto)}">↶ Deshacer</button>` : ''}</div>`;
+  const lista = elegidas.length ? `<div class="panel tablewrap" style="margin-top:12px"><table class="tprod"><thead><tr><th>Marca</th><th>Tipo</th><th>Eje</th><th style="text-align:right">Cant.</th><th>Avance (clic en la etapa)</th><th>Estado</th><th></th></tr></thead><tbody>
+    ${elegidas.map(f => `<tr data-tk="${esc(f.p.k)}" data-te="${esc(f.e)}"><td class="mono"><b>${esc(f.p.k)}</b></td><td class="small">${esc(tipoDe(f.p))}</td><td class="small">${esc(nomEje(f.e))}</td><td class="num">${f.n}</td>
+      <td><span class="pills">${ORDEN_T.map(i => pill(f, i)).join('')}</span></td><td class="small">${estadoTxt(f)}</td><td><button class="btn sm" data-act="t3dPz" data-r="${esc(f.p.k + '|' + f.e)}" title="Sacar de la selección">×</button></td></tr>`).join('')}</tbody></table></div>` : '';
+  return `${marcar}<div class="panel av3"><div>${modelo}</div>${torta}</div>${lista}`;
 }
 /* ---------- carga del camión ----------
    Todo va acostado sobre tacos. Cada marca tiene un prototipo: su silueta en planta (la del alma, leída del NC o DXF, o un
@@ -5713,6 +5728,9 @@ async function rerenderT() { const y = window.scrollY; await render(); window.sc
 Object.assign(zinAcciones, {
   async tEjeAuto(b) { const k = b.closest('[data-k]').dataset.k; delete T().ejesManual[k]; await tGuardar(`Producción: ${k} vuelve a la asignación de los planos`); render(); },
   tModo(b) { S.tModo = b.dataset.v; rerenderT(); },
+  t3dPz(b) { const sel = S.tSel || (S.tSel = new Set()), r = b.dataset.r; if (sel.has(r)) sel.delete(r); else sel.add(r); rerenderT(); },
+  t3dEje(b) { const sel = S.tSel || (S.tSel = new Set()), e = b.dataset.e;
+    for (const f of filasProd()) if (f.e === e && (!S.tTipo || claseTipo(f.p) === S.tTipo) && (!S.tBuscaC || f.p.k.toLowerCase().includes(S.tBuscaC.toLowerCase()))) sel.add(f.p.k + '|' + f.e); rerenderT(); },
   t3dGiro(b) { (S.giro3d = S.giro3d || {})[S.obraId] = (((S.giro3d[S.obraId] || 0) + +b.dataset.d) % 4 + 4) % 4; rerenderT(); },
   async t3dLeer() { await releerListaIfc(); S.ifcGeo = null; rerenderT(); },
   tEst(b) { S.tEst = S.tEst === b.dataset.v ? '' : b.dataset.v; S.tSel = new Set(); if (S.tModo === 'tipos') S.tModo = 'marcar'; rerenderT(); },
@@ -6039,7 +6057,7 @@ async function pdfControlT() {
   });
   y += 24;
   // avance por etapa
-  const ew = (W - 2 * M - 6 * 5) / 7;
+  const ew = (W - 2 * M - (ORDEN_T.length - 1) * 5) / ORDEN_T.length;
   ORDEN_T.forEach((i, o) => {
     const t = ETAPAS_T[i], x = M + o * (ew + 5), ap = base.filter(f => f.et.includes(i)), tot = ap.reduce((s, f) => s + f.n * f.p.kg, 0), hecho = ap.reduce((s, f) => s + f.av[i] * f.p.kg, 0), p = tot ? hecho / tot : 0;
     txt(t[1], x, y, { tam: 7.5, b: true }); txt(pctTxt(hecho, tot), x + ew, y, { tam: 7.5, c: PIZ, al: 'right' });
@@ -6048,10 +6066,10 @@ async function pdfControlT() {
   });
   y += 10;
   // una tabla por eje
-  const cols = [[M, 'MARCA'], [M + 24, 'TIPO'], [M + 74, 'CANT.'], [M + 92, 'KG'], ...ORDEN_T.map((i, o) => [M + 112 + o * 15, ETAPAS_T[i][2].toUpperCase()]), [M + 216, 'ESTADO']];
+  const cols = [[M, 'MARCA'], [M + 24, 'TIPO'], [M + 74, 'CANT.'], [M + 92, 'KG'], ...ORDEN_T.map((i, o) => [M + 112 + o * 13, ETAPAS_T[i][2].toUpperCase()]), [M + 216, 'ESTADO']];
   const filaH = 5.4, finPag = 196;
   const nuevaPag = () => { doc.addPage(); return cabecera(false) + 6; };
-  const encabezado = () => { cols.forEach(([x, t], j) => txt(t, x + (j >= 4 && j < 11 ? 6 : 0), y, { tam: 6.5, c: PIZ, al: j >= 4 && j < 11 ? 'center' : j === 2 || j === 3 ? 'left' : 'left' })); y += 2; doc.setDrawColor(...LINEA); doc.setLineWidth(.2); doc.line(M, y, W - M, y); y += 3.6; };
+  const encabezado = () => { cols.forEach(([x, t], j) => txt(t, x + (j >= 4 && j < 4 + ORDEN_T.length ? 6 : 0), y, { tam: 6.5, c: PIZ, al: j >= 4 && j < 4 + ORDEN_T.length ? 'center' : j === 2 || j === 3 ? 'left' : 'left' })); y += 2; doc.setDrawColor(...LINEA); doc.setLineWidth(.2); doc.line(M, y, W - M, y); y += 3.6; };
   for (const e of ejes) {
     const l = ordenFilas(base.filter(f => f.e === e), ejes); if (!l.length) continue;
     if (y > finPag - 20) y = nuevaPag();
@@ -6064,7 +6082,7 @@ async function pdfControlT() {
       if (ri % 2) { doc.setFillColor(250, 250, 251); doc.rect(M, y - 3.7, W - 2 * M, filaH, 'F'); }
       txt(f.p.k, M, y, { tam: 8, b: true }); txt(tipoDe(f.p).slice(0, 30), M + 24, y, { tam: 7.5, c: PIZ }); txt(f.n, M + 74, y, { tam: 8 }); txt(nf(f.n * f.p.kg), M + 92, y, { tam: 8 });
       ORDEN_T.forEach((i, o) => {
-        const cx = M + 118 + o * 15, cy = y - 1.1;
+        const cx = M + 118 + o * 13, cy = y - 1.1;
         if (!f.et.includes(i)) return txt('–', cx, y, { tam: 8, c: LINEA, al: 'center' });
         const v = f.av[i];
         if (v >= f.n) { doc.setFillColor(...(i === I_ENV ? VERDE : ROJO)); doc.circle(cx, cy, 1.25, 'F'); }
