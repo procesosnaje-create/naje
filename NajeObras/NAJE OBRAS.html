@@ -636,9 +636,15 @@ details.lcomp > summary { cursor: pointer; font-size: 14px; }
 details.lcomp > summary:hover { color: var(--accent); }
 .lctab td { padding: 3px 4px; vertical-align: top; } .lctab input, .lctab select { min-width: 0; width: 100%; }
 .lctab textarea { min-width: 0; width: 100%; min-height: 32px; height: 32px; resize: vertical; font-size: 13px; } .lctab textarea:focus { height: 120px; }
-.lctab td.lc-desc { min-width: 240px; } .lctab td.lc-n { width: 108px; } .lctab td.lc-est { width: 118px; } .lctab td.lc-rub { min-width: 150px; } .lctab td.lc-u { width: 74px; } .lctab td.lc-n input { text-align: right; }
+.lctab td.lc-desc { min-width: 240px; } .lctab td.lc-n { width: 108px; } .lctab td.lc-est { width: 128px; min-width: 128px; } .lctab td.lc-rub { min-width: 150px; } .lctab td.lc-u { width: 74px; } .lctab td.lc-n input { text-align: right; }
 .lctab tr.lc-rubro td { background: var(--bg); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); padding-top: 8px; }
 .lctab tr.lc-ok td:first-child select { background: var(--good-soft); color: var(--good); font-weight: 600; }
+.lc-adj { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; align-items: center; }
+.lc-adj .adj { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; border: 1px solid var(--line); border-radius: 12px; padding: 1px 2px 1px 8px; background: var(--panel); max-width: 100%; }
+.lc-adj .adj a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+.lc-adj .adj-x { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 4px; }
+.lc-masadj { border: 0; background: none; color: var(--muted); font-size: 12px; cursor: pointer; text-decoration: underline; padding: 1px 2px; }
+.lc-masadj:hover, .lc-adj .adj-x:hover { color: var(--accent); }
 .lctab tr.lc-ac td:first-child select { background: var(--mid-soft); color: var(--mid); font-weight: 600; }
 .lctab tr.lc-na input { text-decoration: line-through; color: var(--muted); }
 details.mas > summary { cursor: pointer; color: var(--muted); font-size: 13px; }
@@ -1817,7 +1823,9 @@ function htmlListaCompras(e, i) {
     const n = (f, ph = '') => `<input data-lf="${f}" inputmode="decimal" value="${esc(numTxt(x[f]))}" placeholder="${ph}">`;
     return cab + `<tr data-l="${li}" class="${x.estado === 'comprado' ? 'lc-ok' : x.estado === 'acopio' ? 'lc-ac' : x.estado === 'no aplica' ? 'lc-na' : ''}">
       <td class="lc-est"><select data-lf="estado">${opts(ESTADOS_COMPRA, x.estado || 'pendiente')}</select>${x.compradoEn ? `<div class="small muted">${fFecha(x.compradoEn)}</div>` : ''}</td>
-      <td class="lc-desc"><input data-lf="descripcion" value="${esc(x.descripcion)}" placeholder="Qué hay que comprar"></td>
+      <td class="lc-desc"><input data-lf="descripcion" value="${esc(x.descripcion)}" placeholder="Qué hay que comprar">
+        <div class="lc-adj">${(x.adjuntos || []).map((a, ai) => `<span class="adj" data-c="${esc(a.carpeta)}" data-n="${esc(a.nombre)}" data-ai="${ai}">📎 <a href="#" data-act="abrirArch" title="Abrir">${esc(a.nombre)}</a><button class="adj-x" data-act="quitarAdjCompra" title="Sacar de este renglón (el archivo queda en Archivos de la obra)">×</button></span>`).join('')}
+          <button class="lc-masadj" data-act="adjCompra" title="Adjuntar presupuestos, facturas u otros archivos">+ Adjuntar</button><input type="file" data-lcadj multiple hidden accept=".pdf,image/*,.xlsx,.xls,.doc,.docx"></div></td>
       <td class="lc-n">${n('cantidad')}</td><td class="lc-u"><input data-lf="unidad" value="${esc(x.unidad)}" placeholder="un, kg, m"></td>
       <td class="lc-rub"><input data-lf="rubro" list="lcRubros" value="${esc(x.rubro)}"></td>
       <td><input data-lf="proveedor" value="${esc(x.proveedor)}"></td><td><input data-lf="comprador" value="${esc(x.comprador)}"></td>
@@ -1853,11 +1861,31 @@ async function traerCompras(e, i, file) {
     origenId: x.id, descripcion: x.descripcion || '', cantidad: numC(x.cantidad), unidad: x.unidad || '', rubro: x.categoria || '',
     estado: x.noAplica ? 'no aplica' : !x.comprado ? 'pendiente' : /en acopio/i.test(`${x.descripcion} ${x.nota}`) ? 'acopio' : 'comprado', compradoEn: x.compradoEn ? new Date(x.compradoEn).toISOString().slice(0, 10) : '',
     proveedor: x.proveedor || '', comprador: x.comprador || '', pagado: numC(x.pagado), pagadoUSD: numC(x.pagadoUSD), estimado: numC(x.estimado),
-    kg: numC(x.kg), nota: x.nota || '' }));
-  if (!nuevos.length) return toast('No hay renglones nuevos para traer: ya estaban todos.');
+    kg: numC(x.kg), nota: x.nota || '', adjuntos: [], _adj: x.adjuntos || [] }));
+  // renglones traídos antes con un archivo sin presupuestos: ahora se les suman los que no tenían
+  const porId = new Map(ob.items.map(x => [x.id, x]));
+  const viejos = (e.lista || []).filter(x => x.origenId && porId.get(x.origenId)?.adjuntos?.length && J.archivos)
+    .map(x => { x.adjuntos = x.adjuntos || []; x._adj = porId.get(x.origenId).adjuntos.filter(a => !x.adjuntos.some(y => y.nombre === nombreArch(a.nombre || 'adjunto.pdf'))); return x; })
+    .filter(x => x._adj.length);
+  if (!nuevos.length && !viejos.length) return toast('No hay renglones nuevos para traer: ya estaban todos.');
+  // presupuestos y facturas adjuntos: se guardan una vez en Archivos de la obra (carpeta de la etapa) y se enlazan a cada renglón
+  const guardados = new Map(); let nAdj = 0;
+  for (const x of [...nuevos, ...viejos]) { for (const a of x._adj) {
+    const b64 = J.archivos?.[a.assetId]; if (!b64) continue;
+    let nom = guardados.get(a.assetId);
+    if (!nom) { nom = nombreArch(a.nombre || 'adjunto.pdf');
+      try { const bin = atob(b64), u8 = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k);
+        await D.guardarArchivo(S.obraId, e.id, nom, new Blob([u8], { type: a.tipo || 'application/pdf' }), e.id, `${e.nombre}: presupuesto traído de Compras de Obra: ${nom}`); guardados.set(a.assetId, nom); nAdj++; }
+      catch (er) { toast('No se pudo guardar ' + nom + ': ' + er.message, true); continue; } }
+    x.adjuntos.push({ carpeta: e.id, nombre: nom }); }
+    delete x._adj; }
+  S.archivos = null;
   (e.lista = e.lista || []).push(...nuevos);
-  await S.obra.guardar({ etapa: e.id, texto: `${e.nombre}: lista de compras traída de Compras de Obra (${ob.nombre}): ${nuevos.length} renglones, ${nuevos.filter(yaComprado).length} ya comprados${nuevos.some(x => x.estado === 'acopio') ? `, ${nuevos.filter(x => x.estado === 'acopio').length} en acopio` : ''}` });
-  toast(`${nuevos.length} renglones agregados a la lista de compras.`);
+  const adjTxt = nAdj ? `${nAdj} presupuesto${nAdj > 1 ? 's' : ''} adjunto${nAdj > 1 ? 's' : ''}` : '';
+  await S.obra.guardar({ etapa: e.id, texto: `${e.nombre}: lista de compras traída de Compras de Obra (${ob.nombre}): ` + (nuevos.length
+    ? `${nuevos.length} renglones, ${nuevos.filter(yaComprado).length} ya comprados${nuevos.some(x => x.estado === 'acopio') ? `, ${nuevos.filter(x => x.estado === 'acopio').length} en acopio` : ''}${adjTxt ? ', ' + adjTxt : ''}`
+    : `${adjTxt || 'sin cambios'} en los renglones ya traídos`) });
+  toast(nuevos.length ? `${nuevos.length} renglones agregados a la lista de compras${adjTxt ? ' y ' + adjTxt : ''}.` : adjTxt ? `Se sumaron ${adjTxt} a los renglones que ya estaban.` : 'No hay nada nuevo para traer.');
   S.abrirLista = String(i); vistaObra('etapas');
 }
 
@@ -1881,6 +1909,13 @@ app.addEventListener('change', async ev => {
   const t = ev.target, sec = t.closest('[data-e]');
   if (!sec || !S.obra) return;
   const o = S.obra.datos, e = o.etapas[+sec.dataset.e];
+  if (t.matches('[data-lcadj]')) { // archivos adjuntos a un renglón de compras: van a Archivos de la obra, carpeta de la etapa
+    const files = [...t.files]; t.value = ''; if (!files.length) return;
+    const x = e.lista[+t.closest('[data-l]').dataset.l];
+    try { for (const f of files) { const nom = nombreArch(f.name); await D.guardarArchivo(S.obraId, e.id, nom, f, e.id, `${e.nombre}: archivo adjunto a "${x.descripcion || 'compra'}": ${nom}`); (x.adjuntos = x.adjuntos || []).push({ carpeta: e.id, nombre: nom }); } }
+    catch (er) { toast('No se pudo guardar el archivo: ' + er.message, true); }
+    S.archivos = null; await S.obra.guardar(); S.abrirLista = sec.dataset.e; vistaObra('etapas'); return;
+  }
   if (t.matches('[data-lcin]')) { const f = t.files[0]; t.value = ''; if (f) await traerCompras(e, +sec.dataset.e, f); return; }
   if (t.dataset.lf) { // renglón de la lista de compras
     const li = +t.closest('[data-l]').dataset.l, x = e.lista[li], f = t.dataset.lf;
@@ -1954,7 +1989,11 @@ app.addEventListener('click', async ev => {
     const ri = +b.closest('[data-r]').dataset.r, r = e.recursos[ri];
     e.recursos.splice(ri, 1); await S.obra.guardar({ etapa: e.id, texto: `${e.nombre}: recurso quitado "${r.descripcion || r.tipo}"` }); S.abrirEtapa = String(i); vistaObra('etapas');
   } else if (act === 'traerCompras') b.parentElement.querySelector('[data-lcin]').click();
-  else if (act === 'agregarCompra') {
+  else if (act === 'adjCompra') b.parentElement.querySelector('[data-lcadj]').click();
+  else if (act === 'quitarAdjCompra') {
+    const x = e.lista[+b.closest('[data-l]').dataset.l], a = x.adjuntos.splice(+b.closest('[data-ai]').dataset.ai, 1)[0];
+    await S.obra.guardar({ etapa: e.id, texto: `${e.nombre}: "${a.nombre}" sacado de "${x.descripcion || 'compra'}" (sigue en Archivos de la obra)` }); S.abrirLista = String(i); vistaObra('etapas');
+  } else if (act === 'agregarCompra') {
     (e.lista = e.lista || []).push({ descripcion: '', cantidad: null, unidad: '', rubro: '', estado: 'pendiente', compradoEn: '', proveedor: '', comprador: '', pagado: null, pagadoUSD: null, estimado: null, nota: '' });
     await S.obra.guardar(); S.abrirLista = String(i); await vistaObra('etapas');
     $(`[data-e="${i}"] [data-l="${e.lista.length - 1}"] input[data-lf="descripcion"]`)?.focus();
