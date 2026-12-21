@@ -631,6 +631,16 @@ select.zest.curso { background: var(--mid-soft); color: var(--mid); } select.zes
 .avance { display: flex; gap: 8px; align-items: center; }
 .avance input[type=number] { width: 64px; }
 details.mas { margin-top: 10px; }
+details.lcomp { margin-top: 10px; border-top: 1px dashed var(--line); padding-top: 8px; }
+details.lcomp > summary { cursor: pointer; font-size: 14px; }
+details.lcomp > summary:hover { color: var(--accent); }
+.lctab td { padding: 3px 4px; vertical-align: top; } .lctab input, .lctab select { min-width: 0; width: 100%; }
+.lctab textarea { min-width: 0; width: 100%; min-height: 32px; height: 32px; resize: vertical; font-size: 13px; } .lctab textarea:focus { height: 120px; }
+.lctab td.lc-desc { min-width: 240px; } .lctab td.lc-n { width: 108px; } .lctab td.lc-est { width: 118px; } .lctab td.lc-rub { min-width: 150px; } .lctab td.lc-u { width: 74px; } .lctab td.lc-n input { text-align: right; }
+.lctab tr.lc-rubro td { background: var(--bg); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); padding-top: 8px; }
+.lctab tr.lc-ok td:first-child select { background: var(--good-soft); color: var(--good); font-weight: 600; }
+.lctab tr.lc-ac td:first-child select { background: var(--mid-soft); color: var(--mid); font-weight: 600; }
+.lctab tr.lc-na input { text-decoration: line-through; color: var(--muted); }
 details.mas > summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 details.mas > summary:hover { color: var(--accent); }
 .masin { display: grid; gap: 14px; margin-top: 10px; padding: 12px; background: var(--bg); border-radius: var(--r); }
@@ -1725,6 +1735,7 @@ async function vistaObra(tab) {
   else if (tab === "envios") { S.envDesdeObra = true; const l = (await E_.listar()).filter(e => e.obra === S.obraId);
     cuerpo = `<div class="bar"><span class="grow small muted">Todos los remitos de esta obra: los viajes del camión (Producción) y los de cosas varias.</span><a class="btn primary" href="#/envios/nuevo/${encodeURIComponent(S.obraId)}">+ Remito de envío</a></div>${resumenEnvios(l)}${htmlTablaEnvios(l, false)}`; }
   app.innerHTML = cabeceraObra(tab) + cuerpo;
+  S.abrirLista = null;
   if (tab === 'etapas' && S.abrirEtapa) { const d = $(`[data-e="${S.abrirEtapa}"] details.mas`); if (d) d.open = true; S.abrirEtapa = null; }
 }
 async function cargarHist() { S.hist = await D.historial(S.obraId); }
@@ -1749,6 +1760,7 @@ function htmlEtapas() {
           : `<label class="field"><span>Avance</span><div class="avance"><input type="range" min="0" max="100" step="5" data-f="avance" value="${+e.avance || 0}" aria-label="Avance"><input type="number" min="0" max="100" data-f="avance" value="${+e.avance || 0}" aria-label="Avance %"></div></label>`}
         ${e.id === 'produccion' ? htmlSubProd() : ''}
       </div>
+      ${esCompras(e) ? htmlListaCompras(e, i) : ''}
       <details class="mas"><summary>Recursos${e.recursos?.length ? ' (' + e.recursos.length + ')' : ''}, fechas reales, notas e historial de la etapa</summary><div class="masin">
         <div class="grid">
           <label class="field"><span>Inicio real</span><input type="date" data-f="inicioReal" value="${esc(e.inicioReal)}"></label>
@@ -1766,6 +1778,76 @@ function htmlEtapas() {
       </div></details>
     </section>`).join('')}</div>
     <div class="bar" style="margin-top:12px"><button class="btn" data-act="agregarEtapa">+ Agregar etapa</button></div>`;
+}
+
+/* lista de compras de la etapa Compras: lo que hay que comprar para la obra, si ya se compró, a quién y cuánto se pagó.
+   Se puede traer una sola vez de la app «Compras de Obra» (un archivo .json con sus obras) y después se sigue acá. */
+const esCompras = e => e.id === 'compras' || /compra/i.test(e.nombre || '');
+// En acopio: comprado y pagado, pero queda en el proveedor (falta retirar o que lo entreguen en obra)
+const ESTADOS_COMPRA = [['pendiente', 'Pendiente'], ['acopio', 'En acopio'], ['comprado', 'Comprado'], ['no aplica', 'No aplica']];
+const yaComprado = x => x.estado === 'comprado' || x.estado === 'acopio';
+const numC = v => { if (typeof v === 'number') return Number.isFinite(v) ? v : null; const s = String(v ?? '').trim().replace(/^(\$|U\$S)\s*/i, '').replace(/\s/g, ''); if (!s) return null;
+  const n = /^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s) ? Number(s.replace(/\./g, '').replace(',', '.')) : Number(s.replace(',', '.')); return Number.isFinite(n) ? n : null; };
+const numTxt = v => v == null ? '' : nf(v, v % 1 ? 2 : 0);
+const pesos = n => '$ ' + nf(Math.round(n || 0)), dolares = n => 'U$S ' + nf(n || 0, 2);
+const pagadoTxt = (p, u) => [p ? pesos(p) : '', u ? dolares(u) : ''].filter(Boolean).join(' + ') || '$ 0';
+function resumenCompras(l) {
+  const v = l.filter(x => x.estado !== 'no aplica'), c = v.filter(yaComprado), pend = v.filter(x => !yaComprado(x)), est = pend.filter(x => x.estimado != null);
+  return { total: v.length, comprados: c.length, acopio: v.filter(x => x.estado === 'acopio').length, pagado: c.reduce((a, x) => a + (x.pagado || 0), 0), pagadoUSD: c.reduce((a, x) => a + (x.pagadoUSD || 0), 0),
+    falta: est.reduce((a, x) => a + x.estimado, 0), sinPrecio: pend.length - est.length };
+}
+function htmlListaCompras(e, i) {
+  const l = e.lista || [], r = resumenCompras(l);
+  const rubros = [...new Set(l.map(x => x.rubro).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+  const orden = l.map((x, li) => [x, li]).sort((a, b) => (a[0].rubro || '~').localeCompare(b[0].rubro || '~', 'es'));
+  let rubroAnt = null;
+  const filas = orden.map(([x, li]) => {
+    const cab = (x.rubro || '') !== rubroAnt ? `<tr class="lc-rubro"><td colspan="11">${esc(x.rubro || 'Sin rubro')}</td></tr>` : ''; rubroAnt = x.rubro || '';
+    const n = (f, ph = '') => `<input data-lf="${f}" inputmode="decimal" value="${esc(numTxt(x[f]))}" placeholder="${ph}">`;
+    return cab + `<tr data-l="${li}" class="${x.estado === 'comprado' ? 'lc-ok' : x.estado === 'acopio' ? 'lc-ac' : x.estado === 'no aplica' ? 'lc-na' : ''}">
+      <td class="lc-est"><select data-lf="estado">${opts(ESTADOS_COMPRA, x.estado || 'pendiente')}</select>${x.compradoEn ? `<div class="small muted">${fFecha(x.compradoEn)}</div>` : ''}</td>
+      <td class="lc-desc"><input data-lf="descripcion" value="${esc(x.descripcion)}" placeholder="Qué hay que comprar"></td>
+      <td class="lc-n">${n('cantidad')}</td><td class="lc-u"><input data-lf="unidad" value="${esc(x.unidad)}" placeholder="un, kg, m"></td>
+      <td class="lc-rub"><input data-lf="rubro" list="lcRubros" value="${esc(x.rubro)}"></td>
+      <td><input data-lf="proveedor" value="${esc(x.proveedor)}"></td><td><input data-lf="comprador" value="${esc(x.comprador)}"></td>
+      <td class="lc-n">${n('pagado', '$')}</td><td class="lc-n">${n('pagadoUSD', 'U$S')}</td><td class="lc-n">${n('estimado', '$')}</td>
+      <td class="lc-desc"><textarea data-lf="nota" rows="1" title="${esc(x.nota)}">${esc(x.nota)}</textarea></td>
+      <td><button class="iconbtn" data-act="borrarCompra" title="Quitar">✕</button></td></tr>`;
+  }).join('');
+  return `<details class="lcomp" ${S.abrirLista === String(i) ? 'open' : ''}><summary>Lista de compras ${l.length ? `· <b>${r.comprados} de ${r.total}</b> comprados${r.acopio ? ` (${r.acopio} en acopio)` : ''} · gastado <b>${pagadoTxt(r.pagado, r.pagadoUSD)}</b>${r.falta ? ` · falta ${pesos(r.falta)}${r.sinPrecio ? ' +' : ''}` : ''}` : '(vacía)'}</summary>
+    <div class="masin">
+      <div class="bar" style="margin:0"><span class="grow small muted">${l.length ? 'Cada cambio se guarda solo. Al pasar a Comprado o En acopio se anota la fecha. En acopio: comprado, pero falta retirarlo del proveedor.' : 'Todavía no hay nada para comprar. Agregá renglones o traé la lista de la app Compras de Obra.'}</span>
+        <button class="btn sm" data-act="traerCompras">Traer de Compras de Obra…</button><input type="file" accept=".json,application/json" data-lcin hidden>
+        <button class="btn sm primary" data-act="agregarCompra">+ Renglón</button></div>
+      ${l.length ? `<datalist id="lcRubros">${rubros.map(x => `<option value="${esc(x)}">`).join('')}</datalist>
+      <div class="tablewrap"><table class="lctab"><thead><tr><th>Estado</th><th>Descripción</th><th>Cant.</th><th>Unidad</th><th>Rubro</th><th>Proveedor</th><th>Compró</th><th>Pagado $</th><th>Pagado U$S</th><th>Estimado $</th><th>Nota</th><th></th></tr></thead>
+        <tbody>${filas}</tbody></table></div>` : ''}
+    </div></details>`;
+}
+// lee el archivo de la app Compras de Obra y deja elegir de cuál de sus obras se trae la lista
+async function traerCompras(e, i, file) {
+  let J; try { J = JSON.parse(await file.text()); } catch { return toast('El archivo no es una lista de Compras de Obra.', true); }
+  const obras = (J.obras || []).filter(x => (x.items || []).length);
+  if (!obras.length) return toast('El archivo no tiene listas de compras.', true);
+  const o = S.obra.datos, norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const nomO = [o.nombre, o.alias, o.cliente].map(norm).filter(Boolean);
+  const pare = obras.find(x => nomO.some(n => n.includes(norm(x.nombre)) || norm(x.nombre).includes(n)));
+  const ya = new Set((e.lista || []).map(x => x.origenId).filter(Boolean));
+  const r = await dialogo('Traer de Compras de Obra', `<p style="margin:0 0 10px">Se agregan a la lista de compras de <b>${esc(o.codigo)} · ${esc(o.nombre)}</b> los renglones de la obra que elijas. Lo que ya se trajo antes no se repite.</p>
+    <label class="field"><span>Obra en Compras de Obra</span><select name="ob">${obras.map(x => `<option value="${esc(x.id)}" ${x === pare ? 'selected' : ''}>${esc(x.nombre)} · ${x.items.length} renglones (${x.items.filter(y => y.comprado).length} comprados)</option>`).join('')}</select></label>
+    <label class="check" style="margin-top:8px"><input type="checkbox" name="na"> Traer también lo marcado «No aplica»</label>`, 'Traer');
+  if (!r) return;
+  const ob = obras.find(x => x.id === r.ob);
+  const nuevos = ob.items.filter(x => !ya.has(x.id) && (r.na || !x.noAplica)).map(x => ({
+    origenId: x.id, descripcion: x.descripcion || '', cantidad: numC(x.cantidad), unidad: x.unidad || '', rubro: x.categoria || '',
+    estado: x.noAplica ? 'no aplica' : !x.comprado ? 'pendiente' : /en acopio/i.test(`${x.descripcion} ${x.nota}`) ? 'acopio' : 'comprado', compradoEn: x.compradoEn ? new Date(x.compradoEn).toISOString().slice(0, 10) : '',
+    proveedor: x.proveedor || '', comprador: x.comprador || '', pagado: numC(x.pagado), pagadoUSD: numC(x.pagadoUSD), estimado: numC(x.estimado),
+    kg: numC(x.kg), nota: x.nota || '' }));
+  if (!nuevos.length) return toast('No hay renglones nuevos para traer: ya estaban todos.');
+  (e.lista = e.lista || []).push(...nuevos);
+  await S.obra.guardar({ etapa: e.id, texto: `${e.nombre}: lista de compras traída de Compras de Obra (${ob.nombre}): ${nuevos.length} renglones, ${nuevos.filter(yaComprado).length} ya comprados${nuevos.some(x => x.estado === 'acopio') ? `, ${nuevos.filter(x => x.estado === 'acopio').length} en acopio` : ''}` });
+  toast(`${nuevos.length} renglones agregados a la lista de compras.`);
+  S.abrirLista = String(i); vistaObra('etapas');
 }
 
 // historial de la etapa: se carga al abrir el detalle
@@ -1788,6 +1870,20 @@ app.addEventListener('change', async ev => {
   const t = ev.target, sec = t.closest('[data-e]');
   if (!sec || !S.obra) return;
   const o = S.obra.datos, e = o.etapas[+sec.dataset.e];
+  if (t.matches('[data-lcin]')) { const f = t.files[0]; t.value = ''; if (f) await traerCompras(e, +sec.dataset.e, f); return; }
+  if (t.dataset.lf) { // renglón de la lista de compras
+    const li = +t.closest('[data-l]').dataset.l, x = e.lista[li], f = t.dataset.lf;
+    const v = ['cantidad', 'pagado', 'pagadoUSD', 'estimado'].includes(f) ? numC(t.value) : t.value.trim();
+    if ((x[f] ?? '') === (v ?? '')) return;
+    x[f] = v;
+    if (f === 'estado') x.compradoEn = yaComprado(x) ? (x.compradoEn || hoy()) : '';
+    const txt = f === 'estado' ? `→ ${ESTADOS_COMPRA.find(y => y[0] === v)[1].toLowerCase()}` : f === 'pagado' ? `pagado ${pesos(v)}` : f === 'pagadoUSD' ? `pagado ${dolares(v)}` : f === 'descripcion' ? 'descripción cambiada' : 'actualizado';
+    await S.obra.guardar({ etapa: e.id, texto: `${e.nombre}: compra "${x.descripcion || 'sin descripción'}" ${txt}` });
+    if (f === 'cantidad' || f.startsWith('pagado') || f === 'estimado') t.value = numTxt(v);
+    // el estado y el rubro cambian el color y el orden: se vuelve a dibujar (los demás campos no, para no perder el lugar al pasar con Tab)
+    if (f === 'estado' || f === 'rubro') { S.abrirLista = sec.dataset.e; vistaObra('etapas'); }
+    return;
+  }
   if (t.dataset.f) {
     const f = t.dataset.f; let v = t.value;
     if (f === 'avance') v = Math.max(0, Math.min(100, Math.round(+v || 0)));
@@ -1846,6 +1942,15 @@ app.addEventListener('click', async ev => {
   } else if (act === 'borrarRec') {
     const ri = +b.closest('[data-r]').dataset.r, r = e.recursos[ri];
     e.recursos.splice(ri, 1); await S.obra.guardar({ etapa: e.id, texto: `${e.nombre}: recurso quitado "${r.descripcion || r.tipo}"` }); S.abrirEtapa = String(i); vistaObra('etapas');
+  } else if (act === 'traerCompras') b.parentElement.querySelector('[data-lcin]').click();
+  else if (act === 'agregarCompra') {
+    (e.lista = e.lista || []).push({ descripcion: '', cantidad: null, unidad: '', rubro: '', estado: 'pendiente', compradoEn: '', proveedor: '', comprador: '', pagado: null, pagadoUSD: null, estimado: null, nota: '' });
+    await S.obra.guardar(); S.abrirLista = String(i); await vistaObra('etapas');
+    $(`[data-e="${i}"] [data-l="${e.lista.length - 1}"] input[data-lf="descripcion"]`)?.focus();
+  } else if (act === 'borrarCompra') {
+    const li = +b.closest('[data-l]').dataset.l, x = e.lista[li];
+    if ((x.descripcion || x.pagado) && !confirm(`¿Quitar "${x.descripcion || 'este renglón'}" de la lista de compras?`)) return;
+    e.lista.splice(li, 1); await S.obra.guardar({ etapa: e.id, texto: `${e.nombre}: compra quitada "${x.descripcion || 'sin descripción'}"` }); S.abrirLista = String(i); vistaObra('etapas');
   } else if (act === 'verHist') { S.histEtapa = e.id; location.hash = hrefObra(S.obraId, 'historial'); }
   else if (act === 'nota') {
     const txt = $('#notaTxt').value.trim(); if (!txt) return;
