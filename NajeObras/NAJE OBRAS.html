@@ -631,6 +631,9 @@ select.zest.curso { background: var(--mid-soft); color: var(--mid); } select.zes
 .avance { display: flex; gap: 8px; align-items: center; }
 .avance input[type=number] { width: 64px; }
 details.mas { margin-top: 10px; }
+.partes { margin-top: 10px; border-top: 1px dashed var(--line); padding-top: 8px; }
+.partes-vacio { margin-top: 6px; }
+.ptab td.pt-nom { min-width: 220px; } .ptab td.pt-f { width: 150px; } .ptab td.pt-pl { min-width: 170px; } .ptab td.pt-pl .plazo { min-height: 32px; }
 details.lcomp { margin-top: 10px; border-top: 1px dashed var(--line); padding-top: 8px; }
 details.lcomp > summary { cursor: pointer; font-size: 14px; }
 details.lcomp > summary:hover { color: var(--accent); }
@@ -1540,6 +1543,22 @@ function plazoEtapa(e) {
   if (e.inicioPlan && dia(e.inicioPlan) < h) return { txt: 'sin empezar', sub: `${dTxt(h - dia(e.inicioPlan))} de atraso para empezar`, cls: 'mal' };
   return { txt: prev ? dTxt(prev) + ' previstos' : '—', sub: e.inicioPlan ? (dia(e.inicioPlan) === h ? 'empieza hoy' : `empieza en ${dTxt(dia(e.inicioPlan) - h)}`) : 'cargá las fechas previstas', cls: '' };
 }
+/* partes de una etapa: para dejar documentado cuánto llevó una parte que ya terminó (por ejemplo la estructura principal)
+   aunque la etapa siga abierta por otra parte que espera material (anclajes, tillas, tensores). Cada parte tiene sus fechas
+   reales y cuenta sus días; la etapa no cambia sola. */
+const ESTADOS_PARTE = ESTADOS;
+function htmlPartes(e) {
+  const P = e.partes || [];
+  if (!P.length) return `<div class="partes-vacio"><button class="lc-masadj" data-act="agregarParte" title="Para documentar cuánto llevó cada parte de la etapa">+ Dividir en partes (por ejemplo: estructura principal; anclajes, tillas y tensores)</button></div>`;
+  return `<div class="partes"><div class="bar" style="margin:0 0 4px"><h3 class="grow" style="font-size:14px">Partes de la etapa</h3><button class="btn sm" data-act="agregarParte">+ Parte</button></div>
+    <div class="tablewrap"><table class="lctab ptab"><thead><tr><th>Parte</th><th>Estado</th><th>Inicio real</th><th>Fin real</th><th>Plazo</th><th>Nota</th><th></th></tr></thead><tbody>
+    ${P.map((p, pi) => `<tr data-p="${pi}"><td class="pt-nom"><input data-pf="nombre" value="${esc(p.nombre)}" placeholder="Ej.: Estructura principal"></td>
+      <td class="lc-est"><select data-pf="estado">${opts(ESTADOS_PARTE, p.estado || 'pendiente')}</select></td>
+      <td class="pt-f"><input type="date" data-pf="inicioReal" value="${esc(p.inicioReal)}"></td><td class="pt-f"><input type="date" data-pf="finReal" value="${esc(p.finReal)}"></td>
+      <td class="pt-pl">${p.inicioReal ? htmlPlazo({ ...p, inicioPlan: '', finPlan: '' }) : `<div class="plazo ${p.estado === 'bloqueada' ? 'mal' : ''}"><b>sin empezar</b><span>${p.estado === 'bloqueada' ? 'bloqueada' : 'cargá el inicio real al empezar'}</span></div>`}</td>
+      <td class="lc-desc"><input data-pf="notas" value="${esc(p.notas)}" placeholder="Ej.: esperando material"></td>
+      <td><button class="iconbtn" data-act="borrarParte" title="Quitar">✕</button></td></tr>`).join('')}</tbody></table></div></div>`;
+}
 const htmlPlazo = e => { const p = plazoEtapa(e); return `<div class="plazo ${p.cls}"><b>${esc(p.txt)}</b><span>${esc(p.sub)}</span></div>`; };
 const claseEt = e => e.estado === 'terminada' ? 'ok' : (e.estado === 'bloqueada' || atrasada(e)) ? 'mal' : e.estado === 'en curso' ? 'curso' : '';
 const chipEt = e => `<span class="chip ${claseEt(e) === 'ok' ? 'ok' : claseEt(e) === 'mal' ? 'mal' : claseEt(e) === 'curso' ? 'curso' : ''}">${esc(e.estado === 'bloqueada' ? 'Bloqueada' : atrasada(e) ? (e.estado === 'en curso' ? 'En curso · atrasada' : 'Atrasada') : ESTADOS.find(x => x[0] === e.estado)?.[1] || e.estado)}</span>`;
@@ -1777,6 +1796,7 @@ function htmlEtapas() {
           : `<label class="field"><span>Avance</span><div class="avance"><input type="range" min="0" max="100" step="5" data-f="avance" value="${+e.avance || 0}" aria-label="Avance"><input type="number" min="0" max="100" data-f="avance" value="${+e.avance || 0}" aria-label="Avance %"></div></label>`}
         ${e.id === 'produccion' ? htmlSubProd() : ''}
       </div>
+      ${htmlPartes(e)}
       ${esCompras(e) ? htmlListaCompras(e, i) : ''}
       <details class="mas"><summary>Recursos${e.recursos?.length ? ' (' + e.recursos.length + ')' : ''}, fechas reales, notas e historial de la etapa</summary><div class="masin">
         <div class="grid">
@@ -1909,6 +1929,21 @@ app.addEventListener('change', async ev => {
   const t = ev.target, sec = t.closest('[data-e]');
   if (!sec || !S.obra) return;
   const o = S.obra.datos, e = o.etapas[+sec.dataset.e];
+  if (t.dataset.pf) { // parte de la etapa
+    const pi = +t.closest('[data-p]').dataset.p, p = e.partes[pi], f = t.dataset.pf, v = t.value.trim();
+    if ((p[f] || '') === v) return;
+    p[f] = v; let extra = '';
+    // como en la etapa: al empezar o terminar se completan las fechas, y al cargar las fechas cambia el estado
+    if (f === 'estado' && v === 'en curso' && !p.inicioReal) { p.inicioReal = hoy(); extra = ` (inicio ${fFecha(p.inicioReal)})`; }
+    if (f === 'estado' && v === 'terminada') { if (!p.inicioReal) p.inicioReal = hoy(); if (!p.finReal) p.finReal = hoy(); extra = ` (${fFecha(p.inicioReal)} al ${fFecha(p.finReal)})`; }
+    if (f === 'finReal' && v && p.estado !== 'terminada') { p.estado = 'terminada'; extra = ' → terminada'; }
+    if (f === 'inicioReal' && v && p.estado === 'pendiente') { p.estado = 'en curso'; extra = ' → en curso'; }
+    const pl = p.estado === 'terminada' && p.inicioReal && p.finReal ? ` · llevó ${dTxt(diasEntre(p.inicioReal, p.finReal))}` : '';
+    const nomF = { nombre: 'nombre', estado: 'estado', inicioReal: 'inicio real', finReal: 'fin real', notas: 'nota' }[f];
+    await S.obra.guardar({ etapa: e.id, texto: `${e.nombre} · ${p.nombre || 'parte'}: ${nomF} → ${f === 'notas' ? v || '—' : /Real/.test(f) ? (v ? fFecha(v) : 'sin fecha') : v || '—'}${extra}${pl}` });
+    if (f !== 'nombre' && f !== 'notas') vistaObra('etapas');
+    return;
+  }
   if (t.matches('[data-lcadj]')) { // archivos adjuntos a un renglón de compras: van a Archivos de la obra, carpeta de la etapa
     const files = [...t.files]; t.value = ''; if (!files.length) return;
     const x = e.lista[+t.closest('[data-l]').dataset.l];
@@ -1989,6 +2024,14 @@ app.addEventListener('click', async ev => {
     const ri = +b.closest('[data-r]').dataset.r, r = e.recursos[ri];
     e.recursos.splice(ri, 1); await S.obra.guardar({ etapa: e.id, texto: `${e.nombre}: recurso quitado "${r.descripcion || r.tipo}"` }); S.abrirEtapa = String(i); vistaObra('etapas');
   } else if (act === 'traerCompras') b.parentElement.querySelector('[data-lcin]').click();
+  else if (act === 'agregarParte') {
+    (e.partes = e.partes || []).push({ nombre: '', estado: 'pendiente', inicioReal: '', finReal: '', notas: '' });
+    await S.obra.guardar(); await vistaObra('etapas'); $(`[data-e="${i}"] [data-p="${e.partes.length - 1}"] input[data-pf="nombre"]`)?.focus();
+  } else if (act === 'borrarParte') {
+    const pi = +b.closest('[data-p]').dataset.p, p = e.partes[pi];
+    if (p.nombre && !confirm(`¿Quitar la parte "${p.nombre}"? Su historial queda guardado.`)) return;
+    e.partes.splice(pi, 1); await S.obra.guardar({ etapa: e.id, texto: `${e.nombre}: parte quitada "${p.nombre || 'sin nombre'}"` }); vistaObra('etapas');
+  }
   else if (act === 'adjCompra') b.parentElement.querySelector('[data-lcadj]').click();
   else if (act === 'quitarAdjCompra') {
     const x = e.lista[+b.closest('[data-l]').dataset.l], a = x.adjuntos.splice(+b.closest('[data-ai]').dataset.ai, 1)[0];
